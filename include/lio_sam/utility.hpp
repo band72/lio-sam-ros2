@@ -191,6 +191,14 @@ public:
         declare_parameter("savePCDDirectory", "/Downloads/LOAM/");
         get_parameter("savePCDDirectory", savePCDDirectory);
 
+        std::string sensorStr;
+        declare_parameter("sensor", "ouster");
+        get_parameter("sensor", sensorStr);
+        if (sensorStr == "velodyne") sensor = SensorType::VELODYNE;
+        else if (sensorStr == "ouster") sensor = SensorType::OUSTER;
+        else throw std::runtime_error("Invalid sensor type (must be 'velodyne' or 'ouster'): " + sensorStr);
+        RCLCPP_INFO(get_logger(), "Sensor type: %s", sensorStr.c_str());
+
         declare_parameter("N_SCAN", 64);
         get_parameter("N_SCAN", N_SCAN);
         declare_parameter("Horizon_SCAN", 512);
@@ -399,8 +407,8 @@ float pointDistance(PointType p1, PointType p2)
 
 rmw_qos_profile_t qos_profile{
   RMW_QOS_POLICY_HISTORY_KEEP_LAST,
-  1,
-  RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT,
+  1000,
+  RMW_QOS_POLICY_RELIABILITY_RELIABLE,
   RMW_QOS_POLICY_DURABILITY_VOLATILE,
   RMW_QOS_DEADLINE_DEFAULT,
   RMW_QOS_LIFESPAN_DEFAULT,
@@ -419,7 +427,7 @@ auto qos = rclcpp::QoS(
 rmw_qos_profile_t qos_profile_imu{
   RMW_QOS_POLICY_HISTORY_KEEP_LAST,
   2000,
-  RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT,
+  RMW_QOS_POLICY_RELIABILITY_RELIABLE,
   RMW_QOS_POLICY_DURABILITY_VOLATILE,
   RMW_QOS_DEADLINE_DEFAULT,
   RMW_QOS_LIFESPAN_DEFAULT,
@@ -437,8 +445,8 @@ auto qos_imu = rclcpp::QoS(
 
 rmw_qos_profile_t qos_profile_lidar{
   RMW_QOS_POLICY_HISTORY_KEEP_LAST,
-  5,
-  RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT,
+  100,
+  RMW_QOS_POLICY_RELIABILITY_RELIABLE,
   RMW_QOS_POLICY_DURABILITY_VOLATILE,
   RMW_QOS_DEADLINE_DEFAULT,
   RMW_QOS_LIFESPAN_DEFAULT,
