@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 import subprocess
 import threading
 import os
 import signal
 import sys
 import time
+
+from file_picker import ROS1_ONLY, extension, pick_recording
 
 # Default folder for bag files (FTP drop on the SSD)
 BAGS_DIR = "/home/artwalk/Media/Disks/SSD1/FTP"
@@ -31,7 +33,7 @@ class LIOSAMApp:
         frame_top.pack(fill=tk.X)
         
         # Bag File Selection
-        tk.Label(frame_top, text="ROS 2 Bag:").grid(row=0, column=0, sticky="w", pady=5)
+        tk.Label(frame_top, text="Recording:").grid(row=0, column=0, sticky="w", pady=5)
         self.bag_path_var = tk.StringVar()
         tk.Entry(frame_top, textvariable=self.bag_path_var, width=50).grid(row=0, column=1, padx=5)
         tk.Button(frame_top, text="Browse", command=self.browse_bag).grid(row=0, column=2)
@@ -57,6 +59,12 @@ class LIOSAMApp:
         self.convert_las_var = tk.BooleanVar(value=False)
         tk.Checkbutton(frame_top, text="Convert to LAS", variable=self.convert_las_var).grid(row=2, column=1, padx=120, sticky="w", pady=5)
         
+        tk.Label(frame_top, text="Playback speed:").grid(row=3, column=0, sticky="w", pady=5)
+        # Mapping must keep up: when it falls far behind the playback, the path breaks.
+        self.rate_var = tk.StringVar(value="0.4")
+        tk.Entry(frame_top, textvariable=self.rate_var, width=6).grid(row=3, column=1, padx=5, sticky="w")
+        tk.Label(frame_top, text="1 = as recorded. Lower it if mapping falls behind.").grid(row=3, column=1, padx=70, sticky="w")
+
         # Buttons
         frame_btns = tk.Frame(self.root, padx=10, pady=5)
         frame_btns.pack(fill=tk.X)
@@ -115,15 +123,22 @@ class LIOSAMApp:
         return BAGS_DIR if os.path.isdir(BAGS_DIR) else os.path.expanduser("~")
 
     def browse_bag(self):
-        path = filedialog.askdirectory(title="Select ROS 2 Bag Directory", initialdir=self._bags_dir())
-        if path:
+        path = pick_recording(self.root.winfo_toplevel(), self._bags_dir(), places=(("Recordings", BAGS_DIR),))
+        if path and extension(path) == ".bag":
+            self._import(path)
+        elif path:
             self.bag_path_var.set(path)
 
     def import_ros1_bag(self):
+        src = pick_recording(self.root.winfo_toplevel(), self._bags_dir(), title="Choose a ROS 1 recording to convert",
+                             filters=(ROS1_ONLY,), places=(("Recordings", BAGS_DIR),))
+        if src:
+            self._import(src)
+
+    def _import(self, src):
         """Convert an Ouster + MicroStrain ROS 1 .bag into a LIO-SAM-ready ROS 2 bag."""
-        src = filedialog.askopenfilename(title="Select ROS 1 .bag", initialdir=self._bags_dir(),
-                                         filetypes=[("ROS 1 bag", "*.bag"), ("All files", "*")])
-        if not src:
+        if str(self.btn_import["state"]) == tk.DISABLED:
+            messagebox.showerror("Error", "Another recording is still being converted.")
             return
         out = os.path.splitext(src)[0] + "_ros2"
         if os.path.exists(os.path.join(out, "metadata.yaml")):
@@ -189,7 +204,20 @@ class LIOSAMApp:
     def start_slam(self):
         bag_file = self.bag_path_var.get()
         if not bag_file:
-            messagebox.showerror("Error", "Please select a ROS 2 bag file first.")
+            messagebox.showerror("Error", "Choose a recording first.")
+            return
+        if not os.path.exists(bag_file):
+            messagebox.showerror("Error", f"This recording does not exist:\n{bag_file}")
+            return
+        if extension(bag_file) == ".bag" and os.path.isfile(bag_file):
+            self._import(bag_file)  # ROS 2 cannot play it; Start again once it is converted
+            return
+        try:
+            rate = float(self.rate_var.get())
+        except ValueError:
+            rate = 0
+        if not 0 < rate <= 10:
+            messagebox.showerror("Error", "Playback speed must be a number above 0 and up to 10, such as 0.4.")
             return
             
         self.btn_run.config(state=tk.DISABLED)
@@ -201,9 +229,9 @@ class LIOSAMApp:
         self.log("==================================================")
         
         # Start LIO-SAM thread
-        threading.Thread(target=self.run_slam_pipeline, args=(bag_file,), daemon=True).start()
+        threading.Thread(target=self.run_slam_pipeline, args=(bag_file, rate), daemon=True).start()
 
-    def run_slam_pipeline(self, bag_file):
+    def run_slam_pipeline(self, bag_file, rate):
         config_file = os.path.join(self.workspace_dir, "config", self.config_var.get())
         
         # Setup ROS environment
@@ -221,8 +249,8 @@ class LIOSAMApp:
         time.sleep(5)
         
         # 2. Play bag
-        self.log(f"=> Playing dataset: {bag_file} with --clock")
-        play_cmd = setup_cmd + f"ros2 bag play '{bag_file}' --clock"
+        self.log(f"=> Playing dataset: {bag_file} at {rate:g}x speed")
+        play_cmd = setup_cmd + f"ros2 bag play '{bag_file}' --clock --rate {rate}"
         self.bag_process = subprocess.Popen(play_cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, executable='/bin/bash', preexec_fn=os.setsid)
         
         self.stream_output(self.bag_process)
@@ -238,6 +266,8 @@ class LIOSAMApp:
 
         # Each save gets its own folder: LIO-SAM deletes the destination folder before saving.
         bag_name = os.path.basename(os.path.normpath(self.bag_path_var.get())) or "map"
+        if extension(bag_name) in (".mcap", ".db3"):
+            bag_name = os.path.splitext(bag_name)[0]
         out_dir = os.path.join(self.map_dest, f"{bag_name}_{time.strftime('%Y%m%d_%H%M%S')}")
         # LIO-SAM prepends $HOME to the destination, so pass a path relative to $HOME.
         home = os.path.expanduser("~")

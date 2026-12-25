@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, messagebox
 import subprocess
 import threading
 import os
 import shlex
 import time
+
+from file_picker import pick_folder
 
 class RecorderGUI:
     def __init__(self, root):
@@ -67,7 +69,7 @@ class RecorderGUI:
         self.console.pack(fill=tk.BOTH, expand=True)
 
     def browse_out(self):
-        path = filedialog.askdirectory(title="Select Output Directory")
+        path = pick_folder(self.root.winfo_toplevel(), "output", self.workspace_dir, title="Choose where to save the recording")
         if path:
             self.bag_name_var.set(os.path.join(path, f"survey_{int(time.time())}"))
 
