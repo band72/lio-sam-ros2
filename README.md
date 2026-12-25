@@ -283,7 +283,8 @@ cd LIO-SAM
 
 **GUI Features:**
 - **Browse:** Shows recordings (`.bag`, `.mcap`, `.db3`) with their type and size, and marks folders that are ROS 2 recordings. Choose a file, or the folder of a split recording. **Show** lists only one kind, or all files. A `.bag` is converted first; that works for Ouster + MicroStrain recordings only.
-- **Playback speed:** 0.4 by default. Mapping must keep up with the playback, or the path breaks. On a 12-core PC, a 16-line Velodyne recording broke at 1 and worked at 0.4 with the survey-grade values in `params.yaml`; it worked at 1 with `params_med_accuracy_fast.yaml`.
+- **Settings tab:** Drop-downs for the lidar (Velodyne, Ouster, Livox), its model and the IMU, filled in from the recording you choose. Below them is every setting, with presets. See [plugins/params](plugins/params/README.md).
+- **Playback speed:** 0.4 by default, 0.2 for 64 channels or more. Mapping must keep up with the playback, or the path breaks. On a 12-core PC, a 16-line Velodyne recording broke at 1 and worked at 0.4 with the survey-grade values in `params.yaml`; it worked at 1 with `params_med_accuracy_fast.yaml`.
 - **Configuration Editor:** Click the "✎ Edit" button next to the config dropdown to directly edit your `.yaml` parameters (like loop closure thresholds) in a pop-up window.
 - **Auto-Conversion:** Check the "Convert to PLY" and "Convert to LAS" boxes before clicking "Save Map" to automatically trigger `pcl_pcd2ply` and `pdal translate` on your mapped point clouds.
 

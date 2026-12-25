@@ -60,7 +60,7 @@ using namespace std;
 
 typedef pcl::PointXYZI PointType;
 
-enum class SensorType { VELODYNE, OUSTER };
+enum class SensorType { VELODYNE, OUSTER, LIVOX };
 
 class ParamServer : public rclcpp::Node
 {
@@ -106,6 +106,8 @@ public:
     float imuGyrBiasN;
     float imuGravity;
     float imuRPYWeight;
+    bool imuHasOrientation;
+    bool imuAccelerationInG;
     vector<double> extRotV;
     vector<double> extRPYV;
     vector<double> extTransV;
@@ -196,7 +198,8 @@ public:
         get_parameter("sensor", sensorStr);
         if (sensorStr == "velodyne") sensor = SensorType::VELODYNE;
         else if (sensorStr == "ouster") sensor = SensorType::OUSTER;
-        else throw std::runtime_error("Invalid sensor type (must be 'velodyne' or 'ouster'): " + sensorStr);
+        else if (sensorStr == "livox") sensor = SensorType::LIVOX;
+        else throw std::runtime_error("Invalid sensor type (must be 'velodyne', 'ouster' or 'livox'): " + sensorStr);
         RCLCPP_INFO(get_logger(), "Sensor type: %s", sensorStr.c_str());
 
         declare_parameter("N_SCAN", 64);
@@ -222,6 +225,10 @@ public:
         get_parameter("imuGravity", imuGravity);
         declare_parameter("imuRPYWeight", 0.01);
         get_parameter("imuRPYWeight", imuRPYWeight);
+        declare_parameter("imuHasOrientation", true);
+        get_parameter("imuHasOrientation", imuHasOrientation);
+        declare_parameter("imuAccelerationInG", false);
+        get_parameter("imuAccelerationInG", imuAccelerationInG);
 
         double ida[] = { 1.0,  0.0,  0.0,
                          0.0,  1.0,  0.0,
@@ -301,11 +308,45 @@ public:
         usleep(100);
     }
 
+    // For an IMU without orientation (6-axis): roll and pitch from gravity and the gyroscope; heading starts at 0.
+    // Takes samples in time order, already turned into the lidar frame.
+    Eigen::Quaterniond estimateAttitude(const Eigen::Vector3d& acc, const Eigen::Vector3d& gyr, double stamp)
+    {
+        const Eigen::Vector3d up = Eigen::Vector3d::UnitZ();
+        const double pull = acc.norm();
+        if (!attitudeStarted)
+        {
+            if (pull > 0) attitude = Eigen::Quaterniond::FromTwoVectors(acc, up);
+            attitudeFirstStamp = stamp;
+            attitudeStarted = true;
+        }
+        else
+        {
+            const double dt = std::max(0.0, stamp - attitudeLastStamp), angle = gyr.norm() * dt;
+            if (angle > 0) attitude = attitude * Eigen::Quaterniond(Eigen::AngleAxisd(angle, gyr.normalized()));
+            // Averages gravity from the start, then over the last few seconds, so that walking or braking does not tilt it.
+            const double window = std::min(5.0, stamp - attitudeFirstStamp + dt);
+            if (window > 0 && std::abs(pull / imuGravity - 1) < 0.3)
+            {
+                const Eigen::Quaterniond level = Eigen::Quaterniond::FromTwoVectors(attitude * acc, up);
+                attitude = (Eigen::Quaterniond::Identity().slerp(std::min(1.0, dt / window), level) * attitude).normalized();
+            }
+        }
+        attitudeLastStamp = stamp;
+        return attitude;
+    }
+
+    bool attitudeStarted = false;
+    double attitudeFirstStamp = 0, attitudeLastStamp = 0;
+    Eigen::Quaterniond attitude = Eigen::Quaterniond::Identity();
+
     sensor_msgs::msg::Imu imuConverter(const sensor_msgs::msg::Imu& imu_in)
     {
         sensor_msgs::msg::Imu imu_out = imu_in;
         // rotate acceleration
         Eigen::Vector3d acc(imu_in.linear_acceleration.x, imu_in.linear_acceleration.y, imu_in.linear_acceleration.z);
+        if (imuAccelerationInG)  // as Livox does
+            acc *= imuGravity;
         acc = extRot * acc;
         imu_out.linear_acceleration.x = acc.x();
         imu_out.linear_acceleration.y = acc.y();
@@ -319,6 +360,8 @@ public:
         // rotate roll pitch yaw
         Eigen::Quaterniond q_from(imu_in.orientation.w, imu_in.orientation.x, imu_in.orientation.y, imu_in.orientation.z);
         Eigen::Quaterniond q_final = q_from * extQRPY;
+        if (!imuHasOrientation)
+            q_final = estimateAttitude(acc, gyr, rclcpp::Time(imu_in.header.stamp).seconds());
         imu_out.orientation.x = q_final.x();
         imu_out.orientation.y = q_final.y();
         imu_out.orientation.z = q_final.z();
@@ -326,7 +369,7 @@ public:
 
         if (sqrt(q_final.x()*q_final.x() + q_final.y()*q_final.y() + q_final.z()*q_final.z() + q_final.w()*q_final.w()) < 0.1)
         {
-            RCLCPP_ERROR(get_logger(), "Invalid quaternion, please use a 9-axis IMU!");
+            RCLCPP_ERROR(get_logger(), "The IMU data has no orientation. Set imuHasOrientation to false in the settings file if this IMU cannot measure it.");
             rclcpp::shutdown();
         }
 
