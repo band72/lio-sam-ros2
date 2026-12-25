@@ -59,6 +59,12 @@ class LIOSAMApp:
         self.convert_las_var = tk.BooleanVar(value=False)
         tk.Checkbutton(frame_top, text="Convert to LAS", variable=self.convert_las_var).grid(row=2, column=1, padx=120, sticky="w", pady=5)
         
+        tk.Label(frame_top, text="Playback speed:").grid(row=3, column=0, sticky="w", pady=5)
+        # Mapping must keep up: when it falls far behind the playback, the path breaks.
+        self.rate_var = tk.StringVar(value="0.4")
+        tk.Entry(frame_top, textvariable=self.rate_var, width=6).grid(row=3, column=1, padx=5, sticky="w")
+        tk.Label(frame_top, text="1 = as recorded. Lower it if mapping falls behind.").grid(row=3, column=1, padx=70, sticky="w")
+
         # Buttons
         frame_btns = tk.Frame(self.root, padx=10, pady=5)
         frame_btns.pack(fill=tk.X)
@@ -206,6 +212,13 @@ class LIOSAMApp:
         if extension(bag_file) == ".bag" and os.path.isfile(bag_file):
             self._import(bag_file)  # ROS 2 cannot play it; Start again once it is converted
             return
+        try:
+            rate = float(self.rate_var.get())
+        except ValueError:
+            rate = 0
+        if not 0 < rate <= 10:
+            messagebox.showerror("Error", "Playback speed must be a number above 0 and up to 10, such as 0.4.")
+            return
             
         self.btn_run.config(state=tk.DISABLED)
         self.btn_stop.config(state=tk.NORMAL)
@@ -216,9 +229,9 @@ class LIOSAMApp:
         self.log("==================================================")
         
         # Start LIO-SAM thread
-        threading.Thread(target=self.run_slam_pipeline, args=(bag_file,), daemon=True).start()
+        threading.Thread(target=self.run_slam_pipeline, args=(bag_file, rate), daemon=True).start()
 
-    def run_slam_pipeline(self, bag_file):
+    def run_slam_pipeline(self, bag_file, rate):
         config_file = os.path.join(self.workspace_dir, "config", self.config_var.get())
         
         # Setup ROS environment
@@ -236,8 +249,8 @@ class LIOSAMApp:
         time.sleep(5)
         
         # 2. Play bag
-        self.log(f"=> Playing dataset: {bag_file} with --clock")
-        play_cmd = setup_cmd + f"ros2 bag play '{bag_file}' --clock"
+        self.log(f"=> Playing dataset: {bag_file} at {rate:g}x speed")
+        play_cmd = setup_cmd + f"ros2 bag play '{bag_file}' --clock --rate {rate}"
         self.bag_process = subprocess.Popen(play_cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, executable='/bin/bash', preexec_fn=os.setsid)
         
         self.stream_output(self.bag_process)
