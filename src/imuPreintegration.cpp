@@ -109,6 +109,9 @@ public:
             else
                 break;
         }
+        // On a slow machine the IMU can lag behind the lidar, so that nothing is left
+        if (imuOdomQueue.empty())
+            return;
         Eigen::Isometry3d imuOdomAffineFront = odom2affine(imuOdomQueue.front());
         Eigen::Isometry3d imuOdomAffineBack = odom2affine(imuOdomQueue.back());
         Eigen::Isometry3d imuOdomAffineIncre = imuOdomAffineFront.inverse() * imuOdomAffineBack;
