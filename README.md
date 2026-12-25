@@ -282,6 +282,7 @@ cd LIO-SAM
 ```
 
 **GUI Features:**
+- **Browse:** Shows recordings (`.bag`, `.mcap`, `.db3`) with their type and size, and marks folders that are ROS 2 recordings. Choose a file, or the folder of a split recording. **Show** lists only one kind, or all files. A `.bag` is converted first; that works for Ouster + MicroStrain recordings only.
 - **Configuration Editor:** Click the "✎ Edit" button next to the config dropdown to directly edit your `.yaml` parameters (like loop closure thresholds) in a pop-up window.
 - **Auto-Conversion:** Check the "Convert to PLY" and "Convert to LAS" boxes before clicking "Save Map" to automatically trigger `pcl_pcd2ply` and `pdal translate` on your mapped point clouds.
 
