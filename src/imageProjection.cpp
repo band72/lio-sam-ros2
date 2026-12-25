@@ -30,6 +30,34 @@ POINT_CLOUD_REGISTER_POINT_STRUCT(OusterPointXYZIRT,
     (uint8_t, ring, ring) (uint16_t, noise, noise) (uint32_t, range, range)
 )
 
+// Newer Ouster drivers write the ring as uint16, which PCL does not read into a uint8
+struct OusterPointXYZIRT16 {
+    PCL_ADD_POINT4D;
+    float intensity;
+    uint32_t t;
+    uint16_t ring;
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+} EIGEN_ALIGN16;
+POINT_CLOUD_REGISTER_POINT_STRUCT(OusterPointXYZIRT16,
+    (float, x, x) (float, y, y) (float, z, z) (float, intensity, intensity)
+    (uint32_t, t, t) (uint16_t, ring, ring)
+)
+
+// livox_ros_driver2's PointCloud2. The timestamp is in ns, on the same clock as the header.
+struct LivoxPointXYZITLT
+{
+    PCL_ADD_POINT4D
+    PCL_ADD_INTENSITY;
+    uint8_t tag;
+    uint8_t line;
+    double timestamp;
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+} EIGEN_ALIGN16;
+POINT_CLOUD_REGISTER_POINT_STRUCT (LivoxPointXYZITLT,
+    (float, x, x) (float, y, y) (float, z, z) (float, intensity, intensity)
+    (uint8_t, tag, tag) (uint8_t, line, line) (double, timestamp, timestamp)
+)
+
 // Use the Velodyne point format as a common representation
 using PointXYZIRT = VelodynePointXYZIRT;
 
@@ -233,6 +261,25 @@ public:
         resetParameters();
     }
 
+    // Convert to Velodyne format
+    template <typename Cloud>
+    void convertOuster(const Cloud &cloud)
+    {
+        laserCloudIn->points.resize(cloud.size());
+        laserCloudIn->is_dense = cloud.is_dense;
+        for (size_t i = 0; i < cloud.size(); i++)
+        {
+            auto &src = cloud.points[i];
+            auto &dst = laserCloudIn->points[i];
+            dst.x = src.x;
+            dst.y = src.y;
+            dst.z = src.z;
+            dst.intensity = src.intensity;
+            dst.ring = src.ring;
+            dst.time = src.t * 1e-9f;
+        }
+    }
+
     bool cachePointCloud(const sensor_msgs::msg::PointCloud2::SharedPtr& laserCloudMsg)
     {
         // cache point cloud
@@ -249,21 +296,44 @@ public:
         }
         else if (sensor == SensorType::OUSTER)
         {
-            // Convert to Velodyne format
-            pcl::moveFromROSMsg(currentCloudMsg, *tmpOusterCloudIn);
-            laserCloudIn->points.resize(tmpOusterCloudIn->size());
-            laserCloudIn->is_dense = tmpOusterCloudIn->is_dense;
-            for (size_t i = 0; i < tmpOusterCloudIn->size(); i++)
+            bool ring16 = false;
+            for (const auto &field : currentCloudMsg.fields)
+                ring16 |= field.name == "ring" && field.datatype == sensor_msgs::msg::PointField::UINT16;
+            if (ring16)
             {
-                auto &src = tmpOusterCloudIn->points[i];
-                auto &dst = laserCloudIn->points[i];
+                pcl::PointCloud<OusterPointXYZIRT16> cloud;
+                pcl::moveFromROSMsg(currentCloudMsg, cloud);
+                convertOuster(cloud);
+            }
+            else
+            {
+                pcl::moveFromROSMsg(currentCloudMsg, *tmpOusterCloudIn);
+                convertOuster(*tmpOusterCloudIn);
+            }
+        }
+        else if (sensor == SensorType::LIVOX)
+        {
+            pcl::PointCloud<LivoxPointXYZITLT> livoxCloud;
+            pcl::fromROSMsg(currentCloudMsg, livoxCloud);
+            const double scanStart = rclcpp::Time(currentCloudMsg.header.stamp).nanoseconds();
+            laserCloudIn->clear();
+            laserCloudIn->is_dense = true;
+            for (const auto &src : livoxCloud.points)
+            {
+                // Bits 4 and 5 of the tag say how likely a point is to be noise, such as rain: keep 0 and 1
+                if (((src.tag >> 4) & 3) > 1 || !pcl::isFinite(src))
+                    continue;
+                PointXYZIRT dst;
                 dst.x = src.x;
                 dst.y = src.y;
                 dst.z = src.z;
                 dst.intensity = src.intensity;
-                dst.ring = src.ring;
-                dst.time = src.t * 1e-9f;
+                dst.ring = src.line;
+                dst.time = (src.timestamp - scanStart) * 1e-9;
+                laserCloudIn->push_back(dst);
             }
+            if (laserCloudIn->empty())
+                return false;
         }
         else
         {
@@ -290,7 +360,7 @@ public:
             ringFlag = -1;
             for (int i = 0; i < (int)currentCloudMsg.fields.size(); ++i)
             {
-                if (currentCloudMsg.fields[i].name == "ring")
+                if (currentCloudMsg.fields[i].name == (sensor == SensorType::LIVOX ? "line" : "ring"))
                 {
                     ringFlag = 1;
                     break;
@@ -309,7 +379,7 @@ public:
             deskewFlag = -1;
             for (auto &field : currentCloudMsg.fields)
             {
-                if (field.name == "time" || field.name == "t")
+                if (field.name == "time" || field.name == "t" || (sensor == SensorType::LIVOX && field.name == "timestamp"))
                 {
                     deskewFlag = 1;
                     break;
@@ -572,6 +642,7 @@ public:
     void projectPointCloud()
     {
         int cloudSize = laserCloudIn->points.size();
+        std::vector<int> filled(N_SCAN, 0); // Livox: points so far on each line
         // range image projection
         for (int i = 0; i < cloudSize; ++i)
         {
@@ -598,6 +669,9 @@ public:
             int columnIdn = -round((horizonAngle-90.0)/ang_res_x) + Horizon_SCAN/2;
             if (columnIdn >= Horizon_SCAN)
                 columnIdn -= Horizon_SCAN;
+            // A Livox beam draws a curve that crosses itself, so direction does not order its points. Time does.
+            if (sensor == SensorType::LIVOX)
+                columnIdn = filled[rowIdn]++;
 
             if (columnIdn < 0 || columnIdn >= Horizon_SCAN)
                 continue;

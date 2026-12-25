@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import tkinter as tk
 from tkinter import messagebox, ttk
+import json
+import shutil
 import subprocess
 import threading
 import os
@@ -13,23 +15,37 @@ from file_picker import ROS1_ONLY, extension, pick_recording
 # Default folder for bag files (FTP drop on the SSD)
 BAGS_DIR = "/home/artwalk/Media/Disks/SSD1/FTP"
 
+# The settings of the current run: a copy, as the Settings tab shows them
+RUN_SETTINGS = os.path.join(os.path.expanduser("~"), ".cache", "lio-sam", f"settings-{os.getpid()}.yaml")
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from plugins.params.sensors import describe  # noqa: E402
+from plugins.params.tab import AdvancedTab  # noqa: E402
+
 class LIOSAMApp:
     def __init__(self, root):
         self.root = root
         self.root.title("LIO-SAM Survey Interface")
-        self.root.geometry("800x600")
+        self.root.geometry("1000x760")
         
         # Workspace Path
-        self.workspace_dir = "/home/artwalk/.gemini/antigravity-ide/scratch/LIO-SAM"
+        self.workspace_dir = os.path.dirname(os.path.abspath(__file__))
         self.map_dest = os.path.join(self.workspace_dir, "map/")
         
         self.lio_process = None
         self.bag_process = None
+        self.known_recording = None  # the recording whose sensors were read
+        self.start_when_read = False
         
         self.setup_ui()
         
     def setup_ui(self):
-        frame_top = tk.Frame(self.root, padx=10, pady=10)
+        self.tabs = ttk.Notebook(self.root)
+        self.tabs.pack(fill=tk.BOTH, expand=True)
+        page = tk.Frame(self.tabs)
+        self.tabs.add(page, text="Map")
+
+        frame_top = tk.Frame(page, padx=10, pady=10)
         frame_top.pack(fill=tk.X)
         
         # Bag File Selection
@@ -61,12 +77,13 @@ class LIOSAMApp:
         
         tk.Label(frame_top, text="Playback speed:").grid(row=3, column=0, sticky="w", pady=5)
         # Mapping must keep up: when it falls far behind the playback, the path breaks.
-        self.rate_var = tk.StringVar(value="0.4")
+        self.suggested_rate = "0.4"
+        self.rate_var = tk.StringVar(value=self.suggested_rate)
         tk.Entry(frame_top, textvariable=self.rate_var, width=6).grid(row=3, column=1, padx=5, sticky="w")
         tk.Label(frame_top, text="1 = as recorded. Lower it if mapping falls behind.").grid(row=3, column=1, padx=70, sticky="w")
 
         # Buttons
-        frame_btns = tk.Frame(self.root, padx=10, pady=5)
+        frame_btns = tk.Frame(page, padx=10, pady=5)
         frame_btns.pack(fill=tk.X)
         
         self.btn_run = tk.Button(frame_btns, text="▶ Start SLAM", bg="#4CAF50", fg="white", command=self.start_slam)
@@ -79,9 +96,63 @@ class LIOSAMApp:
         self.btn_stop.pack(side=tk.LEFT, padx=5)
         
         # Console Output
-        tk.Label(self.root, text="Console Output:", padx=10).pack(anchor="w")
-        self.console = tk.Text(self.root, bg="black", fg="lightgreen", height=20)
+        tk.Label(page, text="Console Output:", padx=10).pack(anchor="w")
+        self.console = tk.Text(page, bg="black", fg="lightgreen", height=20)
         self.console.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+
+        # The build keeps a copy of the settings files: the presets, also after the ones in config/ were changed
+        built = os.path.join(self.workspace_dir, "install", "lio_sam", "share", "lio_sam", "config")
+        self.settings = AdvancedTab(self.tabs, self.config_var, config_dir, built if os.path.isdir(built) else config_dir, self.add_config)
+        self.tabs.add(self.settings, text="Settings")
+
+    def add_config(self, name):
+        self.config_dropdown['values'] = sorted({*self.config_dropdown['values'], name})
+
+    def may_close(self):
+        return self.settings.may_leave()
+
+    def read_sensors(self, path):
+        """Finds out in the background which lidar and IMU a recording is from, and fills in the Settings tab."""
+        self.log(f"=> Reading the sensors of {os.path.basename(os.path.normpath(path))}...")
+
+        def run():
+            found, problem = None, ""
+            try:
+                out = subprocess.run([sys.executable, "-m", "plugins.params.detect", path], cwd=os.path.dirname(os.path.abspath(__file__)),
+                                     capture_output=True, text=True, timeout=60)
+                line = next((x for x in out.stdout.splitlines() if x.startswith("FOUND ")), None)
+                found = json.loads(line[6:]) if line else None
+                problem = (out.stderr.strip().splitlines() or ["no answer"])[-1]
+            except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+                problem = str(e)
+            self.root.after(0, self._sensors_read, path, found, problem)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _sensors_read(self, path, found, problem):
+        if path != self.bag_path_var.get():
+            self.start_when_read = False
+            return  # another recording was chosen meanwhile
+        self.known_recording = path
+        start, self.start_when_read = self.start_when_read, False
+        self.settings.set_recording(found)
+        if not found:
+            self.log(f"=> Could not read the sensors: {problem}\n   Check them on the Settings tab.")
+            return
+        self.log(f"=> {describe(found)}")
+        if found.get("sensor"):
+            # Measured with the survey-grade settings: 64 channels fell behind at 0.4
+            rate = "0.2" if found["N_SCAN"] >= 64 else "0.4"
+            if self.rate_var.get() == self.suggested_rate != rate:  # not one the user typed
+                self.rate_var.set(rate)
+                self.log(f"=> Playback speed set to {rate}, for {found['N_SCAN']} channels.")
+            self.suggested_rate = rate
+        if found.get("convert") == "livox":
+            self._convert("convert_livox_bag.py", path, os.path.splitext(os.path.normpath(path))[0] + "_points")
+        elif not found.get("sensor"):
+            messagebox.showerror("Recording", describe(found))
+        elif start:
+            self.start_slam()
         
     def edit_config(self):
         config_file = os.path.join(self.workspace_dir, "config", self.config_var.get())
@@ -108,7 +179,8 @@ class LIOSAMApp:
         def save_file():
             try:
                 with open(config_file, "w") as f:
-                    f.write(text_area.get("1.0", tk.END))
+                    f.write(text_area.get("1.0", "end-1c"))
+                self.settings.refresh()
                 messagebox.showinfo("Success", "Configuration saved!")
                 top.destroy()
             except Exception as e:
@@ -128,6 +200,7 @@ class LIOSAMApp:
             self._import(path)
         elif path:
             self.bag_path_var.set(path)
+            self.read_sensors(path)
 
     def import_ros1_bag(self):
         src = pick_recording(self.root.winfo_toplevel(), self._bags_dir(), title="Choose a ROS 1 recording to convert",
@@ -137,10 +210,12 @@ class LIOSAMApp:
 
     def _import(self, src):
         """Convert an Ouster + MicroStrain ROS 1 .bag into a LIO-SAM-ready ROS 2 bag."""
+        self._convert("convert_ros1_bag.py", src, os.path.splitext(src)[0] + "_ros2")
+
+    def _convert(self, script, src, out):
         if str(self.btn_import["state"]) == tk.DISABLED:
             messagebox.showerror("Error", "Another recording is still being converted.")
             return
-        out = os.path.splitext(src)[0] + "_ros2"
         if os.path.exists(os.path.join(out, "metadata.yaml")):
             self.log(f"=> Using existing converted bag: {out}")
             self._use_converted(out)
@@ -151,7 +226,7 @@ class LIOSAMApp:
         self.btn_import.config(state=tk.DISABLED)
         self.log("==================================================")
         self.log(f"=> Converting {os.path.basename(src)} (this can take 10+ minutes for large bags)...")
-        script = os.path.join(self.workspace_dir, "scripts", "convert_ros1_bag.py")
+        script = os.path.join(self.workspace_dir, "scripts", script)
 
         def run():
             proc = subprocess.Popen([sys.executable, script, src, "-o", out],
@@ -181,9 +256,7 @@ class LIOSAMApp:
 
     def _use_converted(self, out):
         self.bag_path_var.set(out)
-        if "params_ouster64.yaml" in self.config_dropdown['values']:
-            self.config_var.set("params_ouster64.yaml")
-            self.log("=> Selected params_ouster64.yaml. Click 'Start SLAM' to run.")
+        self.read_sensors(out)
             
     def log(self, message):
         # Tk is not thread-safe: hop to the main thread when called from a worker.
@@ -220,19 +293,39 @@ class LIOSAMApp:
             messagebox.showerror("Error", "Playback speed must be a number above 0 and up to 10, such as 0.4.")
             return
             
+        if self.known_recording != bag_file:  # typed in, or still being read: start once its sensors are known
+            if not self.start_when_read:
+                self.start_when_read = True
+                self.read_sensors(bag_file)
+            return
+        try:
+            wrong = self.settings.mismatch()
+            settings = self.settings.current_text()
+            os.makedirs(os.path.dirname(RUN_SETTINGS), exist_ok=True)
+            with open(RUN_SETTINGS, "w", encoding="utf-8") as f:
+                f.write(settings)
+        except Exception as e:  # a value that cannot work; the message says which
+            messagebox.showerror("Settings", str(e))
+            return
+        if wrong and not messagebox.askyesno("Sensors", "The settings do not fit this recording:\n\n"
+                                             f"{wrong}\n\nThe map will probably be wrong. Start anyway?"):
+            return
+
         self.btn_run.config(state=tk.DISABLED)
         self.btn_stop.config(state=tk.NORMAL)
         self.btn_save.config(state=tk.NORMAL)
         
         self.log("==================================================")
-        self.log(f"=> Starting LIO-SAM with {self.config_var.get()}")
+        unsaved = " and the changes on the Settings tab" if self.settings.edited() else ""
+        self.log(f"=> Starting LIO-SAM with {self.config_var.get()}{unsaved}")
+        self.log(f"=> Lidar: {self.settings.make.get()} {self.settings.model.get()}. IMU: {self.settings.imu.get()}")
         self.log("==================================================")
         
         # Start LIO-SAM thread
         threading.Thread(target=self.run_slam_pipeline, args=(bag_file, rate), daemon=True).start()
 
     def run_slam_pipeline(self, bag_file, rate):
-        config_file = os.path.join(self.workspace_dir, "config", self.config_var.get())
+        config_file = RUN_SETTINGS
         
         # Setup ROS environment
         setup_cmd = f"source /opt/ros/jazzy/setup.bash && source {self.workspace_dir}/install/setup.bash && "
@@ -293,6 +386,10 @@ class LIOSAMApp:
             log(f"=> ERROR: LIO-SAM reported a save but {pcd} was not written.")
             self.root.after(0, lambda: self.btn_save.config(state=tk.NORMAL))
             return
+        try:
+            shutil.copyfile(RUN_SETTINGS, os.path.join(out_dir, "params.yaml"))  # what this map was made with
+        except OSError as e:
+            log(f"=> Could not keep a copy of the settings: {e}")
         log(f"=> Map saved: {pcd} ({os.path.getsize(pcd) / 1e6:.0f} MB)")
 
         if self.convert_var.get():

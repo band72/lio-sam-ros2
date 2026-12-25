@@ -54,6 +54,8 @@
 
     imuGravity: 9.80511
     imuRPYWeight: 0.00
+    imuHasOrientation: true                      # false for a 6-axis IMU, such as the one inside an Ouster
+    imuAccelerationInG: false                    # true for the IMU inside a Livox, which reports g and not m/s^2
 
     extrinsicTrans:  [ 0.0,  0.0,  0.0 ]
     extrinsicRot:    [ 1.0,  0.0,  0.0,

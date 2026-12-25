@@ -107,6 +107,8 @@ class StudioHub:
                                        "Stop them and close?", parent=top):
                 return
             self._shutdown(app)
+        if hasattr(app, "may_close") and not app.may_close():
+            return
         top.destroy()
         del self.windows[name]
 
@@ -115,6 +117,8 @@ class StudioHub:
         if busy and not messagebox.askyesno(
                 "Quit LIO-SAM Studio",
                 "Recording or SLAM is still running.\nStop everything and quit?"):
+            return
+        if any(hasattr(a, "may_close") and not a.may_close() for _, a in self.windows.values()):
             return
         for _, app in self.windows.values():
             try:
