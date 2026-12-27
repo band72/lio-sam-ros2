@@ -23,7 +23,7 @@ def generate_launch_description():
     landmarks_declare = DeclareLaunchArgument(
         'use_landmarks',
         default_value='false',
-        description='Enable automated target detection for survey landmarks.')
+        description='Report survey targets on lio_sam/detected_target. Does not change the map.')
 
     print("urdf_file_name : {}".format(xacro_path))
 

@@ -7,6 +7,7 @@ import os
 import shlex
 import time
 
+import studio_style
 from file_picker import pick_folder
 
 class RecorderGUI:
@@ -14,6 +15,7 @@ class RecorderGUI:
         self.root = root
         self.root.title("LIO-SAM Bag Recorder")
         self.root.geometry("700x600")
+        studio_style.apply(self.root)
         self.root.configure(padx=10, pady=10)
         
         self.recording_process = None
@@ -31,7 +33,7 @@ class RecorderGUI:
         tk.Label(frame_out, text="Bag Name/Folder:").grid(row=0, column=0, sticky="w")
         self.bag_name_var = tk.StringVar(value=os.path.join(self.workspace_dir, "my_survey_bag"))
         tk.Entry(frame_out, textvariable=self.bag_name_var, width=50).grid(row=0, column=1, padx=5)
-        tk.Button(frame_out, text="Browse", command=self.browse_out).grid(row=0, column=2)
+        ttk.Button(frame_out, text="Browse", command=self.browse_out).grid(row=0, column=2)
         
         # --- Middle Section: Sensor Config ---
         frame_sensors = tk.LabelFrame(self.root, text="Sensor Configuration", padx=10, pady=10)
@@ -49,23 +51,23 @@ class RecorderGUI:
         frame_topics = tk.LabelFrame(self.root, text="Live ROS 2 Topics", padx=10, pady=5)
         frame_topics.pack(fill=tk.BOTH, expand=True, pady=5)
         
-        tk.Button(frame_topics, text="↻ Refresh Topics", command=self.refresh_topics).pack(anchor="ne", pady=2)
-        self.topic_list = tk.Text(frame_topics, height=8, bg="#f0f0f0")
+        ttk.Button(frame_topics, text="Refresh Topics", command=self.refresh_topics).pack(anchor="ne", pady=2)
+        self.topic_list = tk.Text(frame_topics, height=8, bg="white", relief=tk.FLAT, padx=8, pady=6)
         self.topic_list.pack(fill=tk.BOTH, expand=True)
         
         # --- Controls ---
         frame_controls = tk.Frame(self.root, pady=10)
         frame_controls.pack(fill=tk.X)
         
-        self.btn_record = tk.Button(frame_controls, text="🔴 Start Recording", font=("Arial", 12, "bold"), bg="#f44336", fg="white", command=self.start_recording)
-        self.btn_record.pack(side=tk.LEFT, padx=10, fill=tk.X, expand=True)
+        self.btn_record = ttk.Button(frame_controls, text="Start Recording", style="Primary.TButton", command=self.start_recording)
+        self.btn_record.pack(side=tk.LEFT)
         
-        self.btn_stop = tk.Button(frame_controls, text="⏹ Stop Recording", font=("Arial", 12, "bold"), bg="#9e9e9e", state=tk.DISABLED, command=self.stop_recording)
-        self.btn_stop.pack(side=tk.LEFT, padx=10, fill=tk.X, expand=True)
+        self.btn_stop = ttk.Button(frame_controls, text="Stop Recording", state=tk.DISABLED, command=self.stop_recording)
+        self.btn_stop.pack(side=tk.LEFT, padx=10)
         
         # --- Console Output ---
         tk.Label(self.root, text="Recording Output:").pack(anchor="w")
-        self.console = tk.Text(self.root, bg="black", fg="lightgreen", height=8)
+        self.console = studio_style.console(self.root, height=8)
         self.console.pack(fill=tk.BOTH, expand=True)
 
     def browse_out(self):
@@ -123,8 +125,8 @@ class RecorderGUI:
                 return
 
         self.is_recording = True
-        self.btn_record.config(state=tk.DISABLED, bg="#9e9e9e")
-        self.btn_stop.config(state=tk.NORMAL, bg="#2196F3", fg="white")
+        self.btn_record.config(state=tk.DISABLED)
+        self.btn_stop.config(state=tk.NORMAL)
         self.log(f"=> Starting recording to: {bag_out}")
         self.log(f"=> Topics: {lidar}, {imu}")
         
@@ -155,8 +157,8 @@ class RecorderGUI:
 
     def reset_buttons(self):
         self.is_recording = False
-        self.btn_record.config(state=tk.NORMAL, bg="#f44336")
-        self.btn_stop.config(state=tk.DISABLED, bg="#9e9e9e")
+        self.btn_record.config(state=tk.NORMAL)
+        self.btn_stop.config(state=tk.DISABLED)
         self.log("=> Recording stopped.")
 
 if __name__ == "__main__":

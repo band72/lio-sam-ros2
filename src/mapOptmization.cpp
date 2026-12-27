@@ -1,6 +1,7 @@
 #include "utility.hpp"
 #include "lio_sam/msg/cloud_info.hpp"
 #include "lio_sam/srv/save_map.hpp"
+#include <filesystem>
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/slam/PriorFactor.h>
@@ -190,32 +191,12 @@ public:
             string saveMapDirectory;
             cout << "****************************************************" << endl;
             cout << "Saving map to pcd files ..." << endl;
-            const char* home_dir = std::getenv("HOME");
-            std::string home_str = home_dir ? home_dir : "";
-            if(req->destination.empty()) saveMapDirectory = home_str + savePCDDirectory;
-            else saveMapDirectory = home_str + req->destination;
-            cout << "Save destination: " << saveMapDirectory << endl;
-
-            // Safety checks on the directory path to prevent arbitrary command execution or deletion of critical directories
-            if (saveMapDirectory.empty() || saveMapDirectory == "/" || saveMapDirectory.find("..") != std::string::npos)
+            saveMapDirectory = prepareMapDirectory(req->destination.empty() ? savePCDDirectory : req->destination);
+            if (saveMapDirectory.empty())
             {
-                cout << "Invalid or unsafe save map directory: " << saveMapDirectory << endl;
                 res->success = false;
                 return;
             }
-            if (saveMapDirectory.find('\'') != std::string::npos || saveMapDirectory.find(';') != std::string::npos || 
-                saveMapDirectory.find('&') != std::string::npos || saveMapDirectory.find('|') != std::string::npos)
-            {
-                cout << "Save map directory path contains invalid/unsafe characters: " << saveMapDirectory << endl;
-                res->success = false;
-                return;
-            }
-
-            // create directory and remove old files;
-            std::string rm_cmd = "exec rm -rf '" + saveMapDirectory + "'";
-            std::string mkdir_cmd = "mkdir -p '" + saveMapDirectory + "'";
-            int unused = system(rm_cmd.c_str());
-            unused = system(mkdir_cmd.c_str());
             // save key frame transformations
             pcl::io::savePCDFileBinary(saveMapDirectory + "/trajectory.pcd", *cloudKeyPoses3D);
             pcl::io::savePCDFileBinary(saveMapDirectory + "/transformations.pcd", *cloudKeyPoses6D);
@@ -279,6 +260,30 @@ public:
         downSizeFilterSurroundingKeyPoses.setLeafSize(surroundingKeyframeDensity, surroundingKeyframeDensity, surroundingKeyframeDensity); // for surrounding key poses of scan-to-map optimization
 
         allocateMemory();
+    }
+
+    // Makes the folder for a map, inside the home folder, and returns its path with a / at the end. Deletes nothing: a map
+    // only replaces the files of an earlier map. Returns an empty string if a map cannot go there.
+    std::string prepareMapDirectory(const std::string& insideHome)
+    {
+        namespace fs = std::filesystem;
+        const char* home = std::getenv("HOME");
+        const fs::path inside = fs::path(insideHome).relative_path().lexically_normal();
+        if (!home || !*home || inside.empty() || inside == "." || *inside.begin() == "..")
+        {
+            RCLCPP_ERROR(get_logger(), "Map not saved: '%s' is not a folder inside the home folder.", insideHome.c_str());
+            return "";
+        }
+        const fs::path folder = fs::path(home) / inside / "";
+        std::error_code error;
+        fs::create_directories(folder, error);
+        if (!fs::is_directory(folder, error))
+        {
+            RCLCPP_ERROR(get_logger(), "Map not saved: cannot make the folder %s", folder.c_str());
+            return "";
+        }
+        cout << "Save destination: " << folder.string() << endl;
+        return folder.string();
     }
 
     void allocateMemory()
@@ -370,6 +375,13 @@ public:
 
     void landmarkHandler(const geometry_msgs::msg::PointStamped::SharedPtr msg)
     {
+        // A landmark says where the lidar was. A position in another frame, such as a target seen from the lidar, would bend the map.
+        if (msg->header.frame_id != mapFrame && msg->header.frame_id != odometryFrame)
+        {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Landmark ignored: it is in frame '%s' and not in '%s'.",
+                                 msg->header.frame_id.c_str(), mapFrame.c_str());
+            return;
+        }
         std::lock_guard<std::mutex> lock(mtxLandmark);
         landmarkQueue.push_back(*msg);
     }
@@ -448,28 +460,9 @@ public:
             return;
         cout << "****************************************************" << endl;
         cout << "Saving map to pcd files ..." << endl;
-        const char* home_dir = std::getenv("HOME");
-        std::string home_str = home_dir ? home_dir : "";
-        savePCDDirectory = home_str + savePCDDirectory;
-
-        // Safety checks on the directory path to prevent arbitrary command execution or deletion of critical directories
-        if (savePCDDirectory.empty() || savePCDDirectory == "/" || savePCDDirectory.find("..") != std::string::npos)
-        {
-            cout << "Invalid or unsafe save map directory: " << savePCDDirectory << endl;
+        savePCDDirectory = prepareMapDirectory(savePCDDirectory);
+        if (savePCDDirectory.empty())
             return;
-        }
-        if (savePCDDirectory.find('\'') != std::string::npos || savePCDDirectory.find(';') != std::string::npos || 
-            savePCDDirectory.find('&') != std::string::npos || savePCDDirectory.find('|') != std::string::npos)
-        {
-            cout << "Save map directory path contains invalid/unsafe characters: " << savePCDDirectory << endl;
-            return;
-        }
-
-        // create directory and remove old files;
-        std::string rm_cmd = "exec rm -rf '" + savePCDDirectory + "'";
-        std::string mkdir_cmd = "mkdir -p '" + savePCDDirectory + "'";
-        int unused = system(rm_cmd.c_str());
-        unused = system(mkdir_cmd.c_str());
         pcl::io::savePCDFileASCII(savePCDDirectory + "trajectory.pcd", *cloudKeyPoses3D);
         pcl::io::savePCDFileASCII(savePCDDirectory + "transformations.pcd", *cloudKeyPoses6D);
         pcl::PointCloud<PointType>::Ptr globalCornerCloud(new pcl::PointCloud<PointType>());

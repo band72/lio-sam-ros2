@@ -340,6 +340,22 @@ public:
     double attitudeFirstStamp = 0, attitudeLastStamp = 0;
     Eigen::Quaterniond attitude = Eigen::Quaterniond::Identity();
 
+    // Sensor drivers often publish best effort, and a reliable subscription gets nothing from those. This one is reliable, so
+    // that no scan of a recording is lost when mapping falls behind, until it meets a publisher that is not.
+    template<typename MessageT, typename CallbackT>
+    void subscribeToSensor(typename rclcpp::Subscription<MessageT>::SharedPtr& subscription, const std::string& topic,
+                           const rclcpp::QoS& reliableQos, CallbackT callback, rclcpp::SubscriptionOptions options)
+    {
+        auto withFallback = options;
+        withFallback.event_callbacks.incompatible_qos_callback =
+            [this, &subscription, topic, reliableQos, callback, options](rclcpp::QOSRequestedIncompatibleQoSInfo&)
+            {
+                RCLCPP_WARN(get_logger(), "%s is published best effort, so messages can get lost. Better let the driver publish it reliably.", topic.c_str());
+                subscription = create_subscription<MessageT>(topic, rclcpp::QoS(reliableQos).best_effort(), callback, options);
+            };
+        subscription = create_subscription<MessageT>(topic, reliableQos, callback, withFallback);
+    }
+
     sensor_msgs::msg::Imu imuConverter(const sensor_msgs::msg::Imu& imu_in)
     {
         sensor_msgs::msg::Imu imu_out = imu_in;

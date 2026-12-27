@@ -10,6 +10,7 @@ import signal
 import sys
 import time
 
+import studio_style
 from file_picker import ROS1_ONLY, extension, pick_recording
 
 # Default folder for bag files (FTP drop on the SSD)
@@ -27,6 +28,7 @@ class LIOSAMApp:
         self.root = root
         self.root.title("LIO-SAM Survey Interface")
         self.root.geometry("1000x760")
+        studio_style.apply(self.root)
         
         # Workspace Path
         self.workspace_dir = os.path.dirname(os.path.abspath(__file__))
@@ -51,9 +53,9 @@ class LIOSAMApp:
         # Bag File Selection
         tk.Label(frame_top, text="Recording:").grid(row=0, column=0, sticky="w", pady=5)
         self.bag_path_var = tk.StringVar()
-        tk.Entry(frame_top, textvariable=self.bag_path_var, width=50).grid(row=0, column=1, padx=5)
-        tk.Button(frame_top, text="Browse", command=self.browse_bag).grid(row=0, column=2)
-        self.btn_import = tk.Button(frame_top, text="Import ROS 1 .bag…", command=self.import_ros1_bag)
+        tk.Entry(frame_top, textvariable=self.bag_path_var, width=50).grid(row=0, column=1, padx=5, sticky="ew")
+        ttk.Button(frame_top, text="Browse", command=self.browse_bag).grid(row=0, column=2, padx=5, pady=3, sticky="ew")
+        self.btn_import = ttk.Button(frame_top, text="Import ROS 1 .bag…", command=self.import_ros1_bag)
         self.btn_import.grid(row=0, column=3, padx=5)
         
         # Config Selection
@@ -66,14 +68,16 @@ class LIOSAMApp:
         config_dropdown['values'] = tuple(configs) or ("params.yaml",)
         self.config_dropdown = config_dropdown
         config_dropdown.grid(row=1, column=1, padx=5, sticky="w")
-        tk.Button(frame_top, text="✎ Edit", command=self.edit_config).grid(row=1, column=2, padx=5)
+        ttk.Button(frame_top, text="Edit", command=self.edit_config).grid(row=1, column=2, padx=5, pady=3, sticky="ew")
         
         # Conversion Toggle
+        frame_convert = tk.Frame(frame_top)
+        frame_convert.grid(row=2, column=1, sticky="w", pady=5)
         self.convert_var = tk.BooleanVar(value=True)
-        tk.Checkbutton(frame_top, text="Convert to PLY", variable=self.convert_var).grid(row=2, column=1, sticky="w", pady=5)
+        tk.Checkbutton(frame_convert, text="Convert to PLY", variable=self.convert_var).pack(side=tk.LEFT)
         
         self.convert_las_var = tk.BooleanVar(value=False)
-        tk.Checkbutton(frame_top, text="Convert to LAS", variable=self.convert_las_var).grid(row=2, column=1, padx=120, sticky="w", pady=5)
+        tk.Checkbutton(frame_convert, text="Convert to LAS", variable=self.convert_las_var).pack(side=tk.LEFT, padx=15)
         
         tk.Label(frame_top, text="Playback speed:").grid(row=3, column=0, sticky="w", pady=5)
         # Mapping must keep up: when it falls far behind the playback, the path breaks.
@@ -86,18 +90,18 @@ class LIOSAMApp:
         frame_btns = tk.Frame(page, padx=10, pady=5)
         frame_btns.pack(fill=tk.X)
         
-        self.btn_run = tk.Button(frame_btns, text="▶ Start SLAM", bg="#4CAF50", fg="white", command=self.start_slam)
+        self.btn_run = ttk.Button(frame_btns, text="Start SLAM", style="Primary.TButton", command=self.start_slam)
         self.btn_run.pack(side=tk.LEFT, padx=5)
         
-        self.btn_save = tk.Button(frame_btns, text="💾 Save Map & Convert", bg="#2196F3", fg="white", command=self.save_map, state=tk.DISABLED)
+        self.btn_save = ttk.Button(frame_btns, text="Save Map & Convert", command=self.save_map, state=tk.DISABLED)
         self.btn_save.pack(side=tk.LEFT, padx=5)
         
-        self.btn_stop = tk.Button(frame_btns, text="⏹ Stop", bg="#f44336", fg="white", command=self.stop_all, state=tk.DISABLED)
+        self.btn_stop = ttk.Button(frame_btns, text="Stop", command=self.stop_all, state=tk.DISABLED)
         self.btn_stop.pack(side=tk.LEFT, padx=5)
         
         # Console Output
         tk.Label(page, text="Console Output:", padx=10).pack(anchor="w")
-        self.console = tk.Text(page, bg="black", fg="lightgreen", height=20)
+        self.console = studio_style.console(page, height=20)
         self.console.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
 
         # The build keeps a copy of the settings files: the presets, also after the ones in config/ were changed
@@ -188,8 +192,8 @@ class LIOSAMApp:
                 
         btn_frame = tk.Frame(top)
         btn_frame.pack(fill=tk.X, pady=5)
-        tk.Button(btn_frame, text="Save", bg="#2196F3", fg="white", command=save_file).pack(side=tk.RIGHT, padx=10)
-        tk.Button(btn_frame, text="Cancel", command=top.destroy).pack(side=tk.RIGHT)
+        ttk.Button(btn_frame, text="Save", style="Primary.TButton", command=save_file).pack(side=tk.RIGHT, padx=10)
+        ttk.Button(btn_frame, text="Cancel", command=top.destroy).pack(side=tk.RIGHT)
 
     def _bags_dir(self):
         return BAGS_DIR if os.path.isdir(BAGS_DIR) else os.path.expanduser("~")
@@ -357,7 +361,7 @@ class LIOSAMApp:
         log = lambda msg: self.root.after(0, self.log, msg)  # thread-safe logging
         log("==================================================")
 
-        # Each save gets its own folder: LIO-SAM deletes the destination folder before saving.
+        # Each save gets its own folder: LIO-SAM replaces the map files in the destination folder.
         bag_name = os.path.basename(os.path.normpath(self.bag_path_var.get())) or "map"
         if extension(bag_name) in (".mcap", ".db3"):
             bag_name = os.path.splitext(bag_name)[0]
