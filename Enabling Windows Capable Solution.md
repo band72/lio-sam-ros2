@@ -59,7 +59,7 @@ ROS 2 Jazzy officially supports Windows 10 (Visual Studio 2019), but this applic
 |---|---|---|---|
 | 1 | Build **GTSAM 4.2** with MSVC | 1–2 weeks | **Biggest risk.** Expect friction with Boost and TBB, and with exporting `gtsam_unstable` symbols from DLLs. |
 | 2 | **PCL, OpenCV, `pcl_conversions`, `cv_bridge`** | 1–2 weeks | PCL via vcpkg is heavy but workable. `pcl_conversions`, and possibly `cv_bridge`, are probably not in the Windows ROS distribution and would need building from source. |
-| 3 | **LIO-SAM C++ portability fixes** (`src/mapOptmization.cpp`) | ~1 week | Replace `getenv("HOME")` with `USERPROFILE`; replace `system("rm -rf …")` / `mkdir -p` with `std::filesystem`; expect MSVC issues with point-type memory alignment and OpenMP. |
+| 3 | **LIO-SAM C++ portability fixes** (`src/mapOptimization.cpp`) | ~1 week | Replace `getenv("HOME")` with `USERPROFILE`; replace `system("rm -rf …")` / `mkdir -p` with `std::filesystem`; expect MSVC issues with point-type memory alignment and OpenMP. |
 | 4 | **GUI process handling** | ~1 week | Every launch currently runs `source …setup.bash` in bash and uses Unix-only process control (`setsid`, `killpg`, `pkill`). These need Windows environment setup and Windows process control. |
 | 5 | **Bundling and installer** | 1–2 weeks | Collect the ROS install tree, all DLLs, Qt, Python and PROJ data (~1.5–3 GB installed), plus the MSVC runtime and an installer. **Code signing** costs ~$200–500/year for a certificate; without it, Windows SmartScreen warns users. |
 | 6 | **Testing on clean machines** | ~1 week | Includes Windows Firewall prompts for DDS network traffic. |

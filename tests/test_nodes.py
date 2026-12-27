@@ -55,7 +55,8 @@ def scan(destaggered):
 
 def cloud(points, seconds):
     kinds = {"<f4": PointField.FLOAT32, "<u4": PointField.UINT32, "<u2": PointField.UINT16}
-    message = PointCloud2(height=CHANNELS, width=COLUMNS, point_step=points.itemsize, row_step=points.itemsize * COLUMNS, is_dense=True)
+    message = PointCloud2(height=CHANNELS, width=COLUMNS, point_step=points.itemsize, row_step=points.itemsize * COLUMNS,
+                          is_dense=bool(np.isfinite(points["x"]).all()))
     message.header.stamp, message.header.frame_id = stamp(seconds), "os_lidar"
     message.fields = [PointField(name=n, offset=o, datatype=kinds[k.str], count=1) for n, (k, o) in points.dtype.fields.items()]
     message.data = points.tobytes()
@@ -106,12 +107,12 @@ class Sensors(NodeTest):
         qos = QoSProfile(depth=1000, reliability=reliability)
         return self.node.create_publisher(PointCloud2, "/ouster/points", qos), self.node.create_publisher(Imu, "/ouster/imu", qos)
 
-    def corrected(self, points, reliability=RELIABLE):
+    def corrected(self, points, reliability=RELIABLE, **settings):
         """The points of a scan after imageProjection took out a steady turn."""
         clouds, imu = self.publishers(reliability)
         received = []
         self.node.create_subscription(PointCloud2, "lio_sam/deskew/cloud_deskewed", received.append, 10)
-        self.start("imageProjection")
+        self.start("imageProjection", **settings)
         self.wait(lambda: clouds.get_subscription_count() and imu.get_subscription_count()
                   and self.node.count_publishers("lio_sam/deskew/cloud_deskewed"), "imageProjection takes the sensors' topics")
         for i in range(120):
@@ -147,6 +148,32 @@ class Sensors(NodeTest):
     def test_motion_is_corrected_in_the_drivers_default_order(self):
         points = scan(destaggered=True)
         self.assert_turn_removed(points, self.corrected(points))
+
+    def test_points_without_an_echo_are_left_out(self):
+        """Some drivers keep a place for them, with NaN. That used to end the program."""
+        points = scan(destaggered=False)
+        points["x"][:, 200:300] = points["y"][:, 200:300] = points["z"][:, 200:300] = np.nan
+        result = self.corrected(points)
+        self.assertGreater(len(result), 0.99 * CHANNELS * (COLUMNS - 100))
+        self.assertTrue(np.isfinite(result).all())
+
+    def test_a_velodyne_with_16_channels_needs_no_ring(self):
+        """Its channels are 2 degrees apart, so the direction of a point gives its channel."""
+        ring, column = np.mgrid[:CHANNELS, :COLUMNS]
+        side, up = -2 * np.pi * column / COLUMNS, np.radians(2.0 * ring - 15)
+        points = np.zeros(ring.shape, [(n, "<f4") for n in ("x", "y", "z", "intensity", "time")])
+        points["x"], points["y"], points["z"] = 10 * np.cos(up) * np.cos(side), 10 * np.cos(up) * np.sin(side), 10 * np.sin(up)
+        points["intensity"], points["time"] = np.arange(points.size).reshape(points.shape), column * (0.1 / COLUMNS)
+        result = self.corrected(points, sensor="velodyne")
+        self.assertGreater(len(result), 0.99 * points.size)
+        numbers = result[:, 3].astype(int)
+        self.assertTrue((np.diff(numbers // COLUMNS) >= 0).all(), "the channels are mixed up")
+
+    def test_downsample_rate_below_1_is_refused(self):
+        """0 used to end the program at the first scan, without a word."""
+        for rate in (0, -1):
+            with self.subTest(rate=rate):
+                self.assertEqual(self.start("imageProjection", downsampleRate=rate).wait(8), 1)
 
     def test_best_effort_sensors_are_heard(self):
         points = scan(destaggered=False)

@@ -39,7 +39,7 @@ def lidar(clouds):
         columns = 6000 if most <= 6000 else int(np.ceil(most * 1.2 / 1000) * 1000)
         return {"sensor": "livox", "N_SCAN": lines, "Horizon_SCAN": columns}
     if "ring" not in names:
-        return {"problem": "The points have no ring (channel) number, which LIO-SAM needs."}
+        return {"problem": "The points have no ring (channel) number, which LIO-SAM needs from all but a Velodyne with 16 channels."}
     sensor = "ouster" if "t" in names else "velodyne" if "time" in names else None
     if not sensor:
         return {"problem": "The points have no time that LIO-SAM can read. Velodyne calls it time, Ouster t and Livox timestamp."}

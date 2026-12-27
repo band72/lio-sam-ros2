@@ -194,30 +194,20 @@ In these tests, the IMU was mounted on the bottom of the lidar such that their x
 
 ## Dependencies
 
-- [ROS2](https://docs.ros.org/en/foxy/Installation.html) (tested with Foxy on Ubuntu 20.04)
-  ```
-  sudo apt install ros-foxy-perception-pcl \
-                   ros-foxy-pcl-msgs \
-                   ros-foxy-vision-opencv \
-                   ros-foxy-xacro
-  ```
-- [gtsam](https://github.com/borglab/gtsam/releases) (Georgia Tech Smoothing and Mapping library)
-  ```
-  # Add GTSAM-PPA
-  sudo add-apt-repository ppa:borglab/gtsam-release-4.0
-  sudo apt install libgtsam-dev libgtsam-unstable-dev
-  ```
+- [ROS 2 Jazzy](https://docs.ros.org/en/jazzy/Installation.html) on Ubuntu 24.04
+- Everything else is listed in `package.xml`, and `rosdep` installs it (see below). [GTSAM](https://github.com/borglab/gtsam) comes from ROS, as `ros-jazzy-gtsam`: Ubuntu's own `libgtsam-dev` lacks a file that its build settings ask for.
 
 ## Install
 
 Use the following commands to download and compile the package.
 
   ```
+  mkdir -p ~/ros2_ws/src
   cd ~/ros2_ws/src
-  git clone https://github.com/TixiaoShan/LIO-SAM.git
-  cd lio-sam
-  git checkout ros2
+  git clone https://github.com/band72/lio-sam-ros2.git
   cd ..
+  source /opt/ros/jazzy/setup.bash
+  rosdep install --from-paths src --ignore-src -y
   colcon build
   ```
 
@@ -225,7 +215,7 @@ Use the following commands to download and compile the package.
 
 The user needs to prepare the point cloud data in the correct format for cloud deskewing, which is mainly done in "imageProjection.cpp". The two requirements are:
   - **Provide point time stamp**. LIO-SAM uses IMU data to perform point cloud deskew. Thus, the relative point time in a scan needs to be known. The up-to-date Velodyne ROS driver should output this information directly. Here, we assume the point time channel is called "time." The definition of the point type is located at the top of the "imageProjection.cpp." "deskewPoint()" function utilizes this relative time to obtain the transformation of this point relative to the beginning of the scan. When the lidar rotates at 10Hz, the timestamp of a point should vary between 0 and 0.1 seconds. If you are using other lidar sensors, you may need to change the name of this time channel and make sure that it is the relative time in a scan.
-  - **Provide point ring number**. LIO-SAM uses this information to organize the point correctly in a matrix. The ring number indicates which channel of the sensor that this point belongs to. The definition of the point type is located at the top of "imageProjection.cpp." The up-to-date Velodyne ROS driver should output this information directly. Again, if you are using other lidar sensors, you may need to rename this information. Note that only mechanical lidars are supported by the package currently. 
+  - **Provide point ring number**. LIO-SAM uses this information to organize the point correctly in a matrix. The ring number indicates which channel of the sensor that this point belongs to. Only a Velodyne with 16 channels works without it: its channel follows from the direction of the point. The definition of the point type is located at the top of "imageProjection.cpp." The up-to-date Velodyne ROS driver should output this information directly. Again, if you are using other lidar sensors, you may need to rename this information. Note that only mechanical lidars are supported by the package currently. 
 
 ### Ouster's own ROS 2 driver
 
