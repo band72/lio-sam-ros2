@@ -92,8 +92,10 @@ Testing this pipeline requires offline processing (playing rosbag datasets).
 ### 1. Automated Survey Runner
 To run the system with maximum precision and automatically save the resulting `.pcd` map files, use the provided bash script:
 ```bash
-./run_survey.sh [path_to_bag_file] [--use-landmarks]
+./run_survey.sh path_to_recording [--params FILE] [--rate SPEED] [--map-dir FOLDER] [--use-landmarks]
 ```
+`--params` takes a settings file, or the name of one in `config/`, and needs no new build. The speed is 0.4, or 0.2 for 64 channels and more, unless `--rate` says otherwise. Each map goes into a new folder in `~/Downloads/LIO_SAM_MAP`, unless `--map-dir` names one inside your home folder.
+
 The script will automatically launch LIO-SAM, play your dataset, wait for backend processing to finish, and prompt you to save the final `CornerMap.pcd`, `SurfMap.pcd`, and `GlobalMap.pcd`.
 
 ### 2. Manual Survey Landmark Injection (CSV)
@@ -216,6 +218,10 @@ The user needs to prepare the point cloud data in the correct format for cloud d
   - **Provide point time stamp**. LIO-SAM uses IMU data to perform point cloud deskew. Thus, the relative point time in a scan needs to be known. The up-to-date Velodyne ROS driver should output this information directly. Here, we assume the point time channel is called "time." The definition of the point type is located at the top of the "imageProjection.cpp." "deskewPoint()" function utilizes this relative time to obtain the transformation of this point relative to the beginning of the scan. When the lidar rotates at 10Hz, the timestamp of a point should vary between 0 and 0.1 seconds. If you are using other lidar sensors, you may need to change the name of this time channel and make sure that it is the relative time in a scan.
   - **Provide point ring number**. LIO-SAM uses this information to organize the point correctly in a matrix. The ring number indicates which channel of the sensor that this point belongs to. The definition of the point type is located at the top of "imageProjection.cpp." The up-to-date Velodyne ROS driver should output this information directly. Again, if you are using other lidar sensors, you may need to rename this information. Note that only mechanical lidars are supported by the package currently. 
 
+### Ouster's own ROS 2 driver
+
+Set `use_system_default_qos: true` in the driver's settings, live and for recordings. LIO-SAM also hears the driver's default, "best effort", but big scans get lost that way: in a test on a 12-core PC, 52 to 54 of 60 scans of 64 x 1024 points arrived, and all 60 with this setting. The driver's other defaults, such as `destagger: true`, are fine.
+
 ## Prepare IMU data
 
   - **IMU requirement**. Like the original LOAM implementation, LIO-SAM only works with a 9-axis IMU, which gives roll, pitch, and yaw estimation. The roll and pitch estimation is mainly used to initialize the system at the correct attitude. The yaw estimation initializes the system at the right heading when using GPS data. Theoretically, an initialization procedure like VINS-Mono will enable LIO-SAM to work with a 6-axis IMU. The performance of the system largely depends on the quality of the IMU measurements. The higher the IMU data rate, the better the system accuracy. We use Microstrain 3DM-GX5-25, which outputs data at 500Hz. We recommend using an IMU that gives at least a 200Hz output rate. Note that the internal IMU of Ouster lidar is an 6-axis IMU.
@@ -285,7 +291,7 @@ cd LIO-SAM
 - **Browse:** Shows recordings (`.bag`, `.mcap`, `.db3`) with their type and size, and marks folders that are ROS 2 recordings. Choose a file, or the folder of a split recording. **Show** lists only one kind, or all files. A `.bag` is converted first; that works for Ouster + MicroStrain recordings only.
 - **Settings tab:** Drop-downs for the lidar (Velodyne, Ouster, Livox), its model and the IMU, filled in from the recording you choose. Below them is every setting, with presets. See [plugins/params](plugins/params/README.md).
 - **Playback speed:** 0.4 by default, 0.2 for 64 channels or more. Mapping must keep up with the playback, or the path breaks. On a 12-core PC, a 16-line Velodyne recording broke at 1 and worked at 0.4 with the survey-grade values in `params.yaml`; it worked at 1 with `params_med_accuracy_fast.yaml`.
-- **Configuration Editor:** Click the "✎ Edit" button next to the config dropdown to directly edit your `.yaml` parameters (like loop closure thresholds) in a pop-up window.
+- **Configuration Editor:** Click the "Edit" button next to the config dropdown to directly edit your `.yaml` parameters (like loop closure thresholds) in a pop-up window.
 - **Auto-Conversion:** Check the "Convert to PLY" and "Convert to LAS" boxes before clicking "Save Map" to automatically trigger `pcl_pcd2ply` and `pdal translate` on your mapped point clouds.
 
 ## Live Data Recording Interface (GUI)
@@ -304,7 +310,7 @@ cd LIO-SAM
 - **Live ROS 2 Topic Monitor:** Click "Refresh Topics" to dynamically poll `ros2 topic list` and ensure your LiDAR/IMU drivers are actively publishing data before you record.
 - **Dynamic Configuration:** Manually type in your sensor's exact topic names (e.g. `/points_raw` and `/imu_correct`).
 - **Safe Output Directories:** Automatically appends Unix timestamps to your bag folders so you never accidentally overwrite a previous survey.
-- **Robust Recording:** The red "Start Recording" button safely spawns `ros2 bag record` in the background, and "Stop Recording" securely terminates it to prevent SQLite3 database corruption.
+- **Robust Recording:** The "Start Recording" button safely spawns `ros2 bag record` in the background, and "Stop Recording" securely terminates it to prevent SQLite3 database corruption.
 
 ## Surveying Workflow (Command Line)
 
@@ -312,10 +318,11 @@ For high-precision surveying, this repository includes automation scripts and tu
 
 1. **Recording Data**: Use the provided `record_survey.sh` to record the exact topics required by LIO-SAM (`/points_raw` and `/imu_correct`).
    ```bash
-   ./record_survey.sh [optional_bag_name]
+   ./record_survey.sh [optional_bag_name] [--lidar TOPIC] [--imu TOPIC]
    ```
+   For an Ouster and the IMU inside it: `./record_survey.sh --lidar /ouster/points --imu /ouster/imu`, and later `run_survey.sh` with `--params params_ouster64_own_imu.yaml`.
 
-2. **Survey-Grade Parameters**: The configuration file `config/params_survey_grade.yaml` is pre-tuned for high-density keyframe generation and strict loop closures (`historyKeyframeFitnessScore: 0.3`). To use it, edit `launch/run.launch.py` to point to `params_survey_grade.yaml` instead of `params.yaml`, then run `colcon build`.
+2. **Survey-Grade Parameters**: The configuration file `config/params_survey_grade.yaml` is pre-tuned for high-density keyframe generation and strict loop closures (`historyKeyframeFitnessScore: 0.3`). To use it, add `--params params_survey_grade.yaml` to `run_survey.sh`.
 
 3. **Running the Survey**: Use `run_survey.sh` to launch LIO-SAM, play a bag file with clock synchronization (`--clock`), and automatically prompt you to save the fully optimized map when done.
    ```bash

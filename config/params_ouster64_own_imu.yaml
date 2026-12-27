@@ -6,8 +6,8 @@
     use_sim_time: true
 
     # Topics
-    pointCloudTopic: "/points_raw" # Point cloud data
-    imuTopic: "/imu_correct"                        # IMU data
+    pointCloudTopic: "/ouster/points" # Point cloud data
+    imuTopic: "/ouster/imu"                         # IMU data
     odomTopic: "odometry/imu"                    # IMU pre-preintegration odometry, same frequency as IMU
     gpsTopic: "odometry/gpsz"                    # GPS odometry topic from navsat, see module_navsat.launch file
 
@@ -27,7 +27,7 @@
 
     # Export settings
     savePCD: false                               # https://github.com/TixiaoShan/LIO-SAM/issues/3
-    savePCDDirectory: "/Downloads/LOAM/"         # in your home folder, starts and ends with "/". Warning: the code deletes "LOAM" folder then recreates it. See "mapOptimization" for implementation
+    savePCDDirectory: "/Downloads/LOAM/"         # in your home folder, starts and ends with "/". Map files already in it are replaced
 
     # Sensor Settings
     sensor: ouster                               # Ouster 64-beam (OS-series), see scripts/convert_ros1_bag.py

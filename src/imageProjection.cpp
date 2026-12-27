@@ -94,7 +94,6 @@ private:
     std::vector<double> imuRotZ;
 
     int imuPointerCur;
-    bool firstPointFlag;
     Eigen::Affine3f transStartInverse;
 
     pcl::PointCloud<PointXYZIRT>::Ptr laserCloudIn;
@@ -134,16 +133,16 @@ public:
         auto odomOpt = rclcpp::SubscriptionOptions();
         odomOpt.callback_group = callbackGroupOdom;
 
-        subImu = create_subscription<sensor_msgs::msg::Imu>(
-            imuTopic, qos_imu,
+        subscribeToSensor<sensor_msgs::msg::Imu>(
+            subImu, imuTopic, qos_imu,
             std::bind(&ImageProjection::imuHandler, this, std::placeholders::_1),
             imuOpt);
         subOdom = create_subscription<nav_msgs::msg::Odometry>(
             odomTopic + "_incremental", qos_imu,
             std::bind(&ImageProjection::odometryHandler, this, std::placeholders::_1),
             odomOpt);
-        subLaserCloud = create_subscription<sensor_msgs::msg::PointCloud2>(
-            pointCloudTopic, qos_lidar,
+        subscribeToSensor<sensor_msgs::msg::PointCloud2>(
+            subLaserCloud, pointCloudTopic, qos_lidar,
             std::bind(&ImageProjection::cloudHandler, this, std::placeholders::_1),
             lidarOpt);
 
@@ -193,7 +192,6 @@ public:
         rangeMat = cv::Mat(N_SCAN, Horizon_SCAN, CV_32F, cv::Scalar::all(FLT_MAX));
 
         imuPointerCur = 0;
-        firstPointFlag = true;
         odomDeskewFlag = false;
 
         for (int i = 0; i < queueLength; ++i)
@@ -344,7 +342,11 @@ public:
         // get timestamp
         cloudHeader = currentCloudMsg.header;
         timeScanCur = stamp2Sec(cloudHeader.stamp);
-        timeScanEnd = timeScanCur + laserCloudIn->points.back().time;
+        // The last point is not always the latest: ouster-ros turns each channel back by default, and the times go with it
+        float latest = 0;
+        for (const auto &point : laserCloudIn->points)
+            latest = std::max(latest, point.time);
+        timeScanEnd = timeScanCur + latest;
 
         // check dense flag
         if (laserCloudIn->is_dense == false)
@@ -620,12 +622,6 @@ public:
         float posXCur, posYCur, posZCur;
         findPosition(relTime, &posXCur, &posYCur, &posZCur);
 
-        if (firstPointFlag == true)
-        {
-            transStartInverse = (pcl::getTransformation(posXCur, posYCur, posZCur, rotXCur, rotYCur, rotZCur)).inverse();
-            firstPointFlag = false;
-        }
-
         // transform points to start
         Eigen::Affine3f transFinal = pcl::getTransformation(posXCur, posYCur, posZCur, rotXCur, rotYCur, rotZCur);
         Eigen::Affine3f transBt = transStartInverse * transFinal;
@@ -642,6 +638,10 @@ public:
     void projectPointCloud()
     {
         int cloudSize = laserCloudIn->points.size();
+        // The start of the scan, and not its first point, which can have been measured last
+        float rotXStart, rotYStart, rotZStart;
+        findRotation(timeScanCur, &rotXStart, &rotYStart, &rotZStart);
+        transStartInverse = pcl::getTransformation(0, 0, 0, rotXStart, rotYStart, rotZStart).inverse();
         std::vector<int> filled(N_SCAN, 0); // Livox: points so far on each line
         // range image projection
         for (int i = 0; i < cloudSize; ++i)

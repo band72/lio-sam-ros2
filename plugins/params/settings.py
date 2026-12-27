@@ -116,7 +116,7 @@ NOT_SHOWN = {
     "baselinkFrame": "RViz looks for this name",
     "odometryFrame": "RViz looks for this name",
     "mapFrame": "RViz looks for this name",
-    "savePCD": "deletes the folder in savePCDDirectory when LIO-SAM stops; Studio saves maps itself",
+    "savePCD": "replaces the map in savePCDDirectory when LIO-SAM stops; Studio saves maps itself",
     "savePCDDirectory": "see savePCD",
 }
 
