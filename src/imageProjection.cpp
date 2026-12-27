@@ -1,5 +1,6 @@
 #include "utility.hpp"
 #include "lio_sam/msg/cloud_info.hpp"
+#include <pcl/filters/impl/filter.hpp> // PCL has removeNaNFromPointCloud ready only for its own kinds of points
 
 struct VelodynePointXYZIRT
 {
@@ -102,6 +103,7 @@ private:
     pcl::PointCloud<PointType>::Ptr   extractedCloud;
 
     int deskewFlag;
+    int ringFlag = 0; // 1: the points have ring numbers, 2: find the channel from the direction
     cv::Mat rangeMat;
 
     bool odomDeskewFlag;
@@ -223,9 +225,9 @@ public:
         //       ", y: " << thisImu.angular_velocity.y << 
         //       ", z: " << thisImu.angular_velocity.z << endl;
         // double imuRoll, imuPitch, imuYaw;
-        // tf::Quaternion orientation;
-        // tf::quaternionMsgToTF(thisImu.orientation, orientation);
-        // tf::Matrix3x3(orientation).getRPY(imuRoll, imuPitch, imuYaw);
+        // tf2::Quaternion orientation;
+        // tf2::fromMsg(thisImu.orientation, orientation);
+        // tf2::Matrix3x3(orientation).getRPY(imuRoll, imuPitch, imuYaw);
         // cout << "IMU roll pitch yaw: " << endl;
         // cout << "roll: " << imuRoll << ", pitch: " << imuPitch << ", yaw: " << imuYaw << endl << endl;
     }
@@ -330,14 +332,21 @@ public:
                 dst.time = (src.timestamp - scanStart) * 1e-9;
                 laserCloudIn->push_back(dst);
             }
-            if (laserCloudIn->empty())
-                return false;
         }
         else
         {
             RCLCPP_ERROR_STREAM(get_logger(), "Unknown sensor type: " << int(sensor));
             rclcpp::shutdown();
         }
+
+        // Some drivers keep a place for points without an echo
+        if (!laserCloudIn->is_dense)
+        {
+            std::vector<int> kept;
+            pcl::removeNaNFromPointCloud(*laserCloudIn, *laserCloudIn, kept);
+        }
+        if (laserCloudIn->empty())
+            return false;
 
         // get timestamp
         cloudHeader = currentCloudMsg.header;
@@ -348,15 +357,7 @@ public:
             latest = std::max(latest, point.time);
         timeScanEnd = timeScanCur + latest;
 
-        // check dense flag
-        if (laserCloudIn->is_dense == false)
-        {
-            RCLCPP_ERROR(get_logger(), "Point cloud is not in dense format, please remove NaN points first!");
-            rclcpp::shutdown();
-        }
-
         // check ring channel
-        static int ringFlag = 0;
         if (ringFlag == 0)
         {
             ringFlag = -1;
@@ -368,7 +369,11 @@ public:
                     break;
                 }
             }
-            if (ringFlag == -1)
+            if (ringFlag == -1 && sensor == SensorType::VELODYNE && N_SCAN == 16)
+            {
+                ringFlag = 2; // projectPointCloud finds the channel from the direction
+            }
+            else if (ringFlag == -1)
             {
                 RCLCPP_ERROR(get_logger(), "Point cloud ring channel not available, please configure your point cloud data!");
                 rclcpp::shutdown();
@@ -657,6 +662,8 @@ public:
                 continue;
 
             int rowIdn = laserCloudIn->points[i].ring;
+            if (ringFlag == 2) // a VLP-16 without ring numbers: from -15 to 15 degrees, 2 degrees apart
+                rowIdn = std::lround((pcl::rad2deg(std::atan2(thisPoint.z, std::hypot(thisPoint.x, thisPoint.y))) + 15) / 2);
             if (rowIdn < 0 || rowIdn >= N_SCAN)
                 continue;
 
@@ -730,6 +737,12 @@ int main(int argc, char** argv)
     rclcpp::executors::MultiThreadedExecutor exec;
 
     auto IP = std::make_shared<ImageProjection>(options);
+    if (IP->downsampleRate < 1)
+    {
+        RCLCPP_FATAL(IP->get_logger(), "downsampleRate must be 1 or more, and not %d.", IP->downsampleRate);
+        rclcpp::shutdown();
+        return 1;
+    }
     exec.add_node(IP);
 
     RCLCPP_INFO(rclcpp::get_logger("rclcpp"), "\033[1;32m----> Image Projection Started.\033[0m");
