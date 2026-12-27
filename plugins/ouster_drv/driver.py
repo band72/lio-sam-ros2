@@ -3,15 +3,14 @@
 build_driver.sh puts it in its own folder, WORKSPACE. A driver installed with apt is not used and not changed.
 """
 import json
-import os
 import re
-import signal
 import socket
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
+
+from ..programs import settings_folder
 
 WORKSPACE = Path.home() / "ouster_ws"
 TOPICS = CLOUD, IMU = "/ouster/points", "/ouster/imu"
@@ -24,10 +23,6 @@ class DriverMissing(Exception):
     """The driver was not built yet."""
 
 
-def _folder():
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "lio-sam-studio"
-
-
 def write_settings(host, computer_clock=False):
     """The driver's settings for this sensor; returns the file. All others are the driver's own.
 
@@ -37,8 +32,8 @@ def write_settings(host, computer_clock=False):
               "timestamp_mode": "TIME_FROM_ROS_TIME" if computer_clock else "",
               "proc_mask": "IMU|PCL", "point_cloud_frame": "os_lidar",
               "use_system_default_qos": True,  # reliable: a recording does not lose scans
-              "metadata": str(_folder() / "ouster_metadata.json")}
-    path = _folder() / "ouster_driver.yaml"
+              "metadata": str(settings_folder() / "ouster_metadata.json")}
+    path = settings_folder() / "ouster_driver.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("# Written by LIO-SAM Studio each time it connects to an Ouster sensor\n/**:\n  ros__parameters:\n" +
                     "".join(f"    {k}: {json.dumps(v)}\n" for k, v in values.items()), encoding="utf-8")
@@ -48,7 +43,7 @@ def write_settings(host, computer_clock=False):
 def last_sensor():
     """The name of the sensor that was used last, or an empty string."""
     try:
-        text = (_folder() / "ouster_driver.yaml").read_text(encoding="utf-8")
+        text = (settings_folder() / "ouster_driver.yaml").read_text(encoding="utf-8")
         return json.loads(re.search(r"^ *sensor_hostname: (.*)$", text, re.M).group(1))
     except (OSError, ValueError, AttributeError):
         return ""
@@ -92,34 +87,3 @@ def firewall_command(host):
         return f"sudo ufw allow in on {port} to any port {ports} proto udp"
     except (OSError, subprocess.SubprocessError, AttributeError):
         return f"sudo ufw allow {ports}/udp"
-
-
-class Program:
-    """A running program. `line` gets each line it prints, `ended` is called at the end; both in another thread.
-
-    It ends when Studio does, also if Studio crashes: `cat` waits for the end of a pipe that only Studio holds open.
-    """
-    WATCHED = '{ cat; kill -TERM 0; } <&0 >/dev/null 2>&1 & "$@" </dev/null'
-
-    def __init__(self, command, line, ended):
-        # In its own group: ros2 launch leaves the driver running if only it is stopped.
-        self._process = subprocess.Popen(["bash", "-c", self.WATCHED, "bash", *command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.STDOUT, text=True, errors="replace", cwd=HERE.parents[1],
-                                         start_new_session=True)
-        threading.Thread(target=self._read, args=(line, ended), daemon=True).start()
-
-    @property
-    def running(self):
-        return self._process.poll() is None
-
-    def stop(self):
-        try:
-            os.killpg(self._process.pid, signal.SIGTERM)
-        except ProcessLookupError:  # it ended by itself
-            pass
-
-    def _read(self, line, ended):
-        with self._process:
-            for text in self._process.stdout:
-                line(text.rstrip())
-        ended()

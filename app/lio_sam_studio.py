@@ -12,7 +12,10 @@ sys.path.insert(0, WORKSPACE_DIR)
 import studio_style  # noqa: E402
 from lio_sam_gui import LIOSAMApp  # noqa: E402
 from lio_sam_record_gui import RecorderGUI  # noqa: E402
+from plugins.micros_imu.window import MicrosWindow  # noqa: E402
+from plugins.ouster_drv import driver as ouster  # noqa: E402
 from plugins.ouster_drv.window import OusterWindow  # noqa: E402
+from plugins.sensor_window import SensorWindow  # noqa: E402
 
 BG = "#1e2329"
 CARD = "#2a3038"
@@ -26,8 +29,8 @@ class StudioHub:
     def __init__(self, root):
         self.root = root
         root.title("LIO-SAM Studio")
-        root.geometry("560x510")
-        root.minsize(480, 470)
+        root.geometry("560x595")
+        root.minsize(480, 555)
         studio_style.apply(root)
         root.configure(bg=BG)
 
@@ -49,6 +52,9 @@ class StudioHub:
         self._card("Ouster Sensor",
                    "Connect an OS1 with older firmware, 16 to 128 channels",
                    self.open_ouster)
+        self._card("MicroStrain IMU",
+                   "Connect a 3DM-GQ7 or 3DM-GX5-25, with RTK corrections",
+                   self.open_micros)
         self._card("Live Recording",
                    "Record LiDAR + IMU topics to a ROS 2 bag",
                    lambda: self.open_tool("record", RecorderGUI))
@@ -97,23 +103,45 @@ class StudioHub:
     def open_ouster(self):
         self.open_tool("ouster", lambda top: OusterWindow(top, self.record_from))
 
-    def record_from(self, lidar, imu):
-        """Opens the recorder for these topics. imu=None: a separate IMU, whose topic only the user knows."""
+    def open_micros(self):
+        self.open_tool("micros", lambda top: MicrosWindow(top, self.record_imu))
+
+    def _connected(self, name):
+        """The window of this sensor if it is connected."""
+        _, app = self.windows.get(name, (None, None))
+        return app if app and app.busy() else None
+
+    def record_from(self, lidar, imu, more=()):
+        """Opens the recorder for these topics. imu=None: a separate IMU, whose topic only the user knows if it is not connected here.
+        lidar=None: only the user knows its topic."""
+        if not imu and self._connected("micros"):
+            imu, more = self.windows["micros"][1].topics()
         self.open_tool("record", RecorderGUI)
         recorder = self.windows["record"][1]
-        recorder.lidar_var.set(lidar)
+        if lidar:
+            recorder.lidar_var.set(lidar)
         if imu:
             recorder.imu_var.set(imu)
+            recorder.more_var.set(" ".join(more))
+
+    def record_imu(self, imu, more):
+        """Opens the recorder for a separate IMU, with the Ouster's scans if it is connected."""
+        lidar = self._connected("ouster")
+        self.record_from(ouster.CLOUD if lidar else None, imu, more)
+        if lidar and not lidar.clock_var.get():
+            messagebox.showwarning("Different clocks", "The Ouster stamps its scans with its own clock, and the IMU uses this computer's. "
+                                   "LIO-SAM cannot use them together.\n\nIn the Ouster Sensor window, click Disconnect, tick "
+                                   "“I use a separate IMU”, and connect again. Then record.", parent=self.windows["record"][0])
 
     def _busy(self, app):
-        if isinstance(app, OusterWindow):
+        if isinstance(app, SensorWindow):
             return app.busy()
         if isinstance(app, RecorderGUI):
             return app.is_recording
         return bool(app.lio_process or app.bag_process)
 
     def _shutdown(self, app):
-        if isinstance(app, OusterWindow):
+        if isinstance(app, SensorWindow):
             app.disconnect()
         elif isinstance(app, RecorderGUI):
             app.stop_recording()
