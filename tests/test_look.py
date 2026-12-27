@@ -44,7 +44,7 @@ def everything(widget):
 @unittest.skipUnless(display(), "no display")
 class ButtonTest(unittest.TestCase):
     def setUp(self):
-        mock.patch.dict(os.environ, {"HOME": HOME}).start()
+        mock.patch.dict(os.environ, {"HOME": HOME, "XDG_CONFIG_HOME": HOME}).start()
         mock.patch.object(lio_sam_record_gui.RecorderGUI, "refresh_topics").start()
         self.addCleanup(mock.patch.stopall)
         self.root = tk.Tk()
@@ -52,6 +52,7 @@ class ButtonTest(unittest.TestCase):
         hub = lio_sam_studio.StudioHub(self.root)
         hub.open_tool("survey", lio_sam_gui.LIOSAMApp)
         hub.open_tool("record", lio_sam_record_gui.RecorderGUI)
+        hub.open_ouster()
         self.survey, self.recorder = hub.windows["survey"][1], hub.windows["record"][1]
         self.survey.edit_config()
         file_picker.Picker(self.root, "Choose", str(REPO), choose="folder")
@@ -103,7 +104,7 @@ class ButtonTest(unittest.TestCase):
                 main.setdefault(str(button.winfo_toplevel()), []).append(button["text"])
         survey = main.pop(str(self.survey.root))
         self.assertEqual(survey, ["Start SLAM", "Save"])  # one on each tab
-        self.assertEqual(sorted(main.values()), [["Choose this folder"], ["Save"], ["Start Recording"]])
+        self.assertEqual(sorted(main.values()), [["Choose this folder"], ["Connect"], ["Save"], ["Start Recording"]])
 
     def test_look_stays_the_same_while_recording(self):
         before = str(self.recorder.btn_record["style"]), str(self.recorder.btn_stop["style"])

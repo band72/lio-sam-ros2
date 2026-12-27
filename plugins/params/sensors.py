@@ -1,7 +1,6 @@
 """The lidars and IMUs that can be chosen, and the settings each one stands for."""
 from .settings import IDENTITY, SETTINGS
 
-OTHER = "Other"
 MAKES = {"Velodyne": "velodyne", "Ouster": "ouster", "Livox": "livox"}  # shown -> `sensor` in the settings file
 
 
@@ -44,14 +43,6 @@ def imu_choices(sensor):
 
 def same(values, wanted):
     return all(values.get(k) == v for k, v in wanted.items())
-
-
-def lidar_name(values):
-    """The model these settings are for. The nearest point is a matter of taste, so it does not count."""
-    for name, model in LIDARS.get(values["sensor"], {}).items():
-        if same(values, {k: v for k, v in model.items() if k != "lidarMinRange"}):
-            return name
-    return OTHER
 
 
 def imu_name(values):

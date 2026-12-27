@@ -221,6 +221,8 @@ The user needs to prepare the point cloud data in the correct format for cloud d
 
 Set `use_system_default_qos: true` in the driver's settings, live and for recordings. LIO-SAM also hears the driver's default, "best effort", but big scans get lost that way: in a test on a 12-core PC, 52 to 54 of 60 scans of 64 x 1024 points arrived, and all 60 with this setting. The driver's other defaults, such as `destagger: true`, are fine.
 
+The driver for Jazzy refuses sensors with firmware older than 2.4. For an OS1 with firmware 2.0 to 2.3 and 16 to 128 channels, use [plugins/ouster_drv](plugins/ouster_drv/README.md).
+
 ## Prepare IMU data
 
   - **IMU requirement**. Like the original LOAM implementation, LIO-SAM only works with a 9-axis IMU, which gives roll, pitch, and yaw estimation. The roll and pitch estimation is mainly used to initialize the system at the correct attitude. The yaw estimation initializes the system at the right heading when using GPS data. Theoretically, an initialization procedure like VINS-Mono will enable LIO-SAM to work with a 6-axis IMU. The performance of the system largely depends on the quality of the IMU measurements. The higher the IMU data rate, the better the system accuracy. We use Microstrain 3DM-GX5-25, which outputs data at 500Hz. We recommend using an IMU that gives at least a 200Hz output rate. Note that the internal IMU of Ouster lidar is an 6-axis IMU.
@@ -309,6 +311,8 @@ In addition to the SLAM processing GUI, we also provide a standalone interface s
 cd LIO-SAM
 ./lio_sam_record_gui.py
 ```
+
+**An older Ouster OS1:** in LIO-SAM Studio, open **Ouster Sensor**. It connects the sensor, shows what comes in, and opens the recorder with the right topics. See [plugins/ouster_drv](plugins/ouster_drv/README.md).
 
 **Recorder Features:**
 - **Live ROS 2 Topic Monitor:** Click "Refresh Topics" to dynamically poll `ros2 topic list` and ensure your LiDAR/IMU drivers are actively publishing data before you record.

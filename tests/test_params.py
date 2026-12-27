@@ -16,7 +16,7 @@ import yaml
 
 REPO = UPSTREAM = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
-from plugins.params import sensors  # noqa: E402
+from plugins.params import profiles, sensors  # noqa: E402
 from plugins.params import tab as tab_module  # noqa: E402
 from plugins.params.params_file import ParamsError, ParamsFile  # noqa: E402
 from plugins.params.settings import NOT_SHOWN, PRESETS, SETTINGS, check_together, parse, show  # noqa: E402
@@ -30,6 +30,12 @@ shutil.copy(CONFIG / "params_survey_grade.yaml", CONFIG / "params.yaml")
 FILES = sorted(CONFIG.glob("params*.yaml"))
 
 
+def setUpModule():
+    home = tempfile.TemporaryDirectory()  # not the lidar profiles of whoever runs the tests
+    unittest.addModuleCleanup(home.cleanup)
+    unittest.enterModuleContext(mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": home.name}))
+
+
 def load(path):
     return yaml.safe_load(Path(path).read_text(encoding="utf-8"))["/**"]["ros__parameters"]
 
@@ -41,6 +47,67 @@ class Folder(unittest.TestCase):
         for f in FILES:
             shutil.copy(f, self.dir)
         self.path = self.dir / "params.yaml"
+
+
+def lidar_profile(**changes):
+    """As plugins/ouster_drv makes them, with an IMU that is not where it usually is."""
+    return {"sensor": "ouster", "N_SCAN": 32, "Horizon_SCAN": 1024, "lidarMinRange": 1.0, "imuHasOrientation": False,
+            "imuAccelerationInG": False, "extrinsicTrans": (0.01, 0.02, 0.03), "extrinsicRot": sensors.HALF_TURN,
+            "extrinsicRPY": sensors.IDENTITY, **changes}
+
+
+class ProfilesTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "lio-sam-studio" / "lidars.json"
+        self.enterContext(mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": folder.name}))
+
+    def test_added_profiles_are_kept_and_can_be_removed(self):
+        self.assertEqual(profiles.load(), {})
+        profiles.add("roof", lidar_profile())
+        profiles.add("van", lidar_profile(N_SCAN=16))
+        self.assertEqual(profiles.load(), {"roof": lidar_profile(), "van": lidar_profile(N_SCAN=16)})
+        profiles.add("roof", lidar_profile(N_SCAN=128))
+        profiles.remove("van")
+        self.assertEqual(profiles.load(), {"roof": lidar_profile(N_SCAN=128)})
+
+    def test_a_name_that_is_taken_or_empty_is_refused(self):
+        for name in ("64 channels, 1024 per turn", "VLP-16", profiles.OTHER, "", "  "):
+            with self.assertRaises(ValueError, msg=name):
+                profiles.add(name, lidar_profile())
+        self.assertFalse(self.path.exists())
+
+    def test_values_that_cannot_work_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "N_SCAN"):
+            profiles.add("roof", lidar_profile(N_SCAN=0))
+        self.assertFalse(self.path.exists())
+
+    def test_a_damaged_file_does_no_harm(self):
+        profiles.add("roof", lidar_profile())
+        good = self.path.read_text()
+        self.path.write_text(good[:40])
+        self.assertEqual(profiles.load(), {})
+        with self.assertRaisesRegex(ValueError, "lidars.json"):  # not written over: it may hold more profiles
+            profiles.add("van", lidar_profile())
+        self.assertEqual(self.path.read_text(), good[:40])
+        self.path.write_text(good.replace('"N_SCAN": 32', '"N_SCAN": "many"'))
+        self.assertEqual(profiles.load(), {})
+
+    def test_profiles_come_first_and_only_for_their_make(self):
+        profiles.add("roof", lidar_profile())
+        self.assertEqual(list(profiles.models("ouster"))[:2], ["roof", next(iter(sensors.LIDARS["ouster"]))])
+        self.assertEqual(profiles.models("velodyne"), sensors.LIDARS["velodyne"])
+        self.assertEqual(profiles.models(None), {})
+
+    def test_the_name_goes_by_the_lidar(self):
+        """Another IMU or nearest point does not make it another lidar."""
+        profiles.add("roof", lidar_profile())
+        profiles.add("van", lidar_profile())
+        values = {"sensor": "ouster", "N_SCAN": 32, "Horizon_SCAN": 1024, "imuHasOrientation": True}
+        self.assertEqual(profiles.lidar_name(values), "roof")
+        self.assertEqual(profiles.lidar_name(values, "van"), "van")
+        self.assertEqual(profiles.lidar_name({**values, "N_SCAN": 64}, "van"), "64 channels, 1024 per turn")
 
 
 class SettingsTest(unittest.TestCase):
@@ -316,7 +383,7 @@ OUSTER = {"clouds": ["/points_raw"], "imus": ["/imu_correct", "/other"], "notes"
 @unittest.skipUnless(display(), "no display")
 class SensorsInTabTest(TabBase):
     def shown(self, *names):
-        return [self.tab.vars[n].get() for n in names]
+        return [self.tab._shown(n) for n in names]
 
     def boxes(self):
         return self.tab.make.get(), self.tab.model.get(), self.tab.imu.get()
@@ -328,7 +395,7 @@ class SensorsInTabTest(TabBase):
     def test_boxes_follow_the_file_and_fields(self):
         self.assertEqual(self.boxes(), ("Velodyne", "VLP-16", sensors.SEPARATE))
         self.set("N_SCAN", "20")
-        self.assertEqual(self.tab.model.get(), sensors.OTHER)
+        self.assertEqual(self.tab.model.get(), profiles.OTHER)
         self.tab.vars["extrinsicTrans"][0].set("1")
         self.assertEqual(self.tab.imu.get(), sensors.OWN_MOUNTING)
         self.config.set("params_ouster64_own_imu.yaml")
@@ -348,6 +415,37 @@ class SensorsInTabTest(TabBase):
         self.assertEqual(self.shown("sensor", "imuAccelerationInG", "pointCloudTopic"), ["livox", "false", "/livox/lidar"])
         self.assertTrue(self.tab.save())
         self.assertEqual(load(self.path)["sensor"], "livox")
+
+    def test_a_lidar_profile_can_be_chosen_and_removed(self):
+        self.choose(self.tab.make, "Ouster")
+        self.addCleanup(profiles.remove, "roof")
+        profiles.add("roof", lidar_profile())  # while the tab is open
+        self.tab.tk.call(self.tab.model["postcommand"])
+        self.assertIn("roof", self.tab.model["values"])
+        self.assertFalse(self.tab.btn_remove.winfo_manager())
+        self.choose(self.tab.model, "roof")
+        self.assertEqual(self.boxes(), ("Ouster", "roof", sensors.OWN_MOUNTING))
+        self.assertEqual(self.shown("N_SCAN", "Horizon_SCAN", "extrinsicTrans"), ["32", "1024", ["0.01", "0.02", "0.03"]])
+        self.box.askyesno.return_value = False
+        self.tab.btn_remove.invoke()
+        self.assertIn("roof", profiles.load())
+        self.box.askyesno.return_value = True
+        self.tab.btn_remove.invoke()
+        self.assertEqual((profiles.load(), self.tab.model.get()), ({}, "32 channels, 1024 per turn"))
+        self.assertNotIn("roof", self.tab.model["values"])
+        self.assertFalse(self.tab.btn_remove.winfo_manager())
+
+    def test_a_lidar_profile_leaves_a_separate_imu_alone(self):
+        self.addCleanup(profiles.remove, "roof")
+        profiles.add("roof", lidar_profile(N_SCAN=64))
+        self.tab.set_recording(OUSTER)
+        before = self.shown("imuHasOrientation", "extrinsicTrans", "extrinsicRot")
+        self.choose(self.tab.model, "roof")
+        self.assertEqual(self.shown("imuHasOrientation", "extrinsicTrans", "extrinsicRot"), before)
+        self.assertEqual(self.boxes(), ("Ouster", "roof", sensors.SEPARATE))
+        self.tab.set_recording({**OUSTER, "orientation": False, "frame": "os_lidar"})
+        self.choose(self.tab.model, "roof")
+        self.assertEqual(self.shown("extrinsicTrans"), [["0.01", "0.02", "0.03"]])
 
     def test_recording_decides_the_sensors(self):
         self.tab.set_recording(OUSTER)
