@@ -27,15 +27,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # GTSAM from ROS: Ubuntu's libgtsam-dev lacks a file that its own build settings ask for
-      - name: Install what LIO-SAM and its tests need
+      - name: Install what package.xml lists, and a display for the tests
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends \
-            libopencv-dev libpcl-dev ros-jazzy-gtsam \
-            ros-jazzy-cv-bridge ros-jazzy-pcl-conversions ros-jazzy-visualization-msgs \
-            ros-jazzy-tf2-eigen ros-jazzy-tf2-geometry-msgs ros-jazzy-tf2-sensor-msgs \
-            python3-numpy python3-tk python3-yaml xauth xvfb
+          rosdep update --rosdistro jazzy
+          rosdep install --from-paths . --ignore-src --rosdistro jazzy -y
+          apt-get install -y --no-install-recommends xauth xvfb
 
       - name: Build
         run: |
