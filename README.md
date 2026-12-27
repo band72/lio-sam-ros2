@@ -314,9 +314,11 @@ cd LIO-SAM
 
 **An older Ouster OS1:** in LIO-SAM Studio, open **Ouster Sensor**. It connects the sensor, shows what comes in, and opens the recorder with the right topics. See [plugins/ouster_drv](plugins/ouster_drv/README.md).
 
+**A MicroStrain 3DM-GQ7 or 3DM-GX5-25:** in LIO-SAM Studio, open **MicroStrain IMU**. It works alone or together with the Ouster, and records the position of a GQ7 too. See [plugins/micros_imu](plugins/micros_imu/README.md), which also has the troubleshooting.
+
 **Recorder Features:**
 - **Live ROS 2 Topic Monitor:** Click "Refresh Topics" to dynamically poll `ros2 topic list` and ensure your LiDAR/IMU drivers are actively publishing data before you record.
-- **Dynamic Configuration:** Manually type in your sensor's exact topic names (e.g. `/points_raw` and `/imu_correct`).
+- **Dynamic Configuration:** Manually type in your sensor's exact topic names (e.g. `/points_raw` and `/imu_correct`). **Also record** takes any other topics.
 - **Safe Output Directories:** Automatically appends Unix timestamps to your bag folders so you never accidentally overwrite a previous survey.
 - **Robust Recording:** The "Start Recording" button safely spawns `ros2 bag record` in the background, and "Stop Recording" securely terminates it to prevent SQLite3 database corruption.
 

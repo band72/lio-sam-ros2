@@ -1,38 +1,29 @@
 """The Ouster Sensor window of LIO-SAM Studio: connects to an older Ouster and shows whether its data arrives."""
-import queue
 import threading
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
-import studio_style
-
 from ..params import profiles
+from ..programs import Program
+from ..sensor_window import SensorWindow
 from . import driver
 from .sensor import SensorError, ask
 
 QUIET = 6  # seconds without any data until the firewall is suspected
-LINES = 3000
 
 
-class OusterWindow:
+class OusterWindow(SensorWindow):
     """record(lidar topic, IMU topic) opens the recorder; the IMU topic is None if a separate IMU is used."""
 
     def __init__(self, root, record):
-        self.root, self.record = root, record
-        root.title("Ouster Sensor")
-        root.geometry("760x560")
-        studio_style.apply(root)
-        root.configure(padx=10, pady=10)
+        super().__init__(root, "Ouster Sensor", "760x560")
+        self.record = record
         self.sensor = None      # what the sensor said, once it answered
         self.driver = self.rates = None
         self.firewall = ""
         self.quiet = 0          # seconds without data
-        self.attempt = 0        # goes up with each Connect and Disconnect: what an older one still reports is ignored
-        self.events = queue.Queue()  # (attempt, function, arguments) from other threads: Tk may only be used from this one
         self._build()
         self._show()
-        self._handle_events()
-        root.bind("<Destroy>", lambda e: root.after_cancel(self.timer) if e.widget is root else None)
 
     def _build(self):
         box = tk.LabelFrame(self.root, text="Sensor", padx=10, pady=8)
@@ -56,20 +47,13 @@ class OusterWindow:
         for button in (self.btn_connect, self.btn_disconnect, self.btn_record, self.btn_profile):
             button.pack(side=tk.LEFT, padx=(0, 8))
 
-        self.about = tk.Label(self.root, anchor="w", justify=tk.LEFT, font=("TkDefaultFont", 11, "bold"),
-                              text="Plug in the sensor, switch it on, and give it a minute to start.")
-        self.data = tk.Label(self.root, anchor="w", justify=tk.LEFT)
-        for label in (self.about, self.data):
-            label.pack(fill=tk.X, pady=(0, 4))
-            label.bind("<Configure>", lambda e: e.widget.configure(wraplength=max(200, e.width - 4)))
-        self.console = studio_style.console(self.root, height=12)
-        self.console.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        self.build_report("Plug in the sensor, switch it on, and give it a minute to start.")
 
     # Buttons
 
     def connect(self):
         self.attempt += 1
-        attempt, name = self.attempt, self.sensor_var.get()
+        post, name = self.poster(), self.sensor_var.get()
         self.sensor, self.quiet = None, 0
         self.about.configure(text="Looking for the sensor…")
         self.data.configure(text="")
@@ -78,9 +62,9 @@ class OusterWindow:
         def look():
             try:
                 sensor = ask(name)
-                self.events.put((attempt, self._found, (sensor, driver.ports_free(), driver.firewall_command(sensor.host))))
+                post(self._found, sensor, driver.ports_free(), driver.firewall_command(sensor.host))
             except SensorError as e:
-                self.events.put((attempt, self._not_found, (str(e),)))
+                post(self._not_found, str(e))
         threading.Thread(target=look, daemon=True).start()
 
     def disconnect(self):
@@ -132,12 +116,11 @@ class OusterWindow:
             self.log("=> If it is a driver that was started in a terminal, this stops it:\npkill -f ouster_ros/os_driver")
             self._show()
             return
-        attempt = self.attempt
+        post = self.poster()
         try:
             command = driver.command(driver.write_settings(sensor.host, self.clock_var.get()))
-            self.driver = driver.Program(command, lambda text: self.events.put((attempt, self.log, (text,))),
-                                         lambda: self.events.put((attempt, self._driver_ended, ())))
-            self.rates = driver.Program(driver.RATES, lambda text: self.events.put((attempt, self._rates_line, (text,))), lambda: None)
+            self.driver = Program(command, lambda text: post(self.log, text), lambda: post(self._driver_ended))
+            self.rates = Program(driver.RATES, lambda text: post(self._rates_line, text), lambda: None)
         except (driver.DriverMissing, OSError) as e:
             self.disconnect()
             self.data.configure(text="The driver cannot be started. The log below says why.")
@@ -173,13 +156,6 @@ class OusterWindow:
                                      "The log below has the command that lets it in.")
             self.log(f"=> To let the sensor's data in, run in a terminal:\n{self.firewall}")
 
-    def log(self, text):
-        self.console.insert(tk.END, text + "\n")
-        lines = int(self.console.index("end-1c").split(".")[0])
-        if lines > LINES:
-            self.console.delete("1.0", f"{lines - LINES}.0")
-        self.console.see(tk.END)
-
     def _show(self, looking=False):
         """Which buttons can be used."""
         def state(can):
@@ -190,10 +166,3 @@ class OusterWindow:
         self.btn_disconnect.configure(state=state(not free))
         self.btn_record.configure(state=tk.DISABLED)  # until scans arrive
         self.btn_profile.configure(state=state(self.sensor))
-
-    def _handle_events(self):
-        self.timer = self.root.after(50, self._handle_events)
-        while not self.events.empty():
-            attempt, function, arguments = self.events.get()
-            if attempt == self.attempt:
-                function(*arguments)

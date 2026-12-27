@@ -29,6 +29,7 @@ sys.path[:0] = [str(REPO), str(REPO / "app"), str(REPO / "tests")]
 from ouster_stand_in import StandIn, describe  # noqa: E402
 from plugins.ouster_drv import driver, sensor, window  # noqa: E402
 from plugins.params import profiles, sensors  # noqa: E402
+from plugins.programs import Program  # noqa: E402
 
 
 def display():
@@ -182,7 +183,7 @@ class DriverTest(Home):
     def test_the_driver_is_started_from_its_own_folder_and_all_of_it_is_stopped(self):
         self.build()
         lines, ended = queue.Queue(), queue.Queue()
-        program = driver.Program(driver.command("/a b/settings.yaml"), lines.put, lambda: ended.put(True))
+        program = Program(driver.command("/a b/settings.yaml"), lines.put, lambda: ended.put(True))
         self.assertEqual(lines.get(timeout=5), "started launch ouster_ros driver.launch.py params_file:=/a b/settings.yaml viz:=false")
         child = int(lines.get(timeout=5).split()[1])
         self.assertTrue(program.running)
@@ -200,8 +201,9 @@ class DriverTest(Home):
             from pathlib import Path
             sys.path.insert(0, {str(REPO)!r})
             from plugins.ouster_drv import driver
+            from plugins.programs import Program
             driver.WORKSPACE = Path({str(driver.WORKSPACE)!r})
-            driver.Program(driver.command("x"), lambda line: print(line, flush=True), lambda: None)
+            Program(driver.command("x"), lambda line: print(line, flush=True), lambda: None)
             threading.Event().wait()"""], stdout=subprocess.PIPE, text=True)
         with studio:
             child = next(int(line.split()[1]) for line in studio.stdout if line.startswith("child"))
@@ -220,7 +222,7 @@ class DriverTest(Home):
     def test_a_driver_that_gives_up_is_noticed(self):
         self.build('echo "Failed to initialize client"; exit 1')
         lines, ended = queue.Queue(), queue.Queue()
-        program = driver.Program(driver.command("x"), lines.put, lambda: ended.put(True))
+        program = Program(driver.command("x"), lines.put, lambda: ended.put(True))
         ended.get(timeout=5)
         self.assertEqual((lines.get(), program.running), ("Failed to initialize client", False))
 
@@ -238,7 +240,7 @@ class RatesTest(unittest.TestCase):
     def test_counts_scans_and_imu_messages(self):
         lines = queue.Queue()
         with mock.patch.dict(os.environ, {"ROS_DOMAIN_ID": "87"}):
-            program = driver.Program(driver.RATES, lines.put, lambda: None)
+            program = Program(driver.RATES, lines.put, lambda: None)
             self.addCleanup(program.stop)
             context = rclpy.Context()
             rclpy.init(context=context)

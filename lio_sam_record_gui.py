@@ -14,7 +14,7 @@ class RecorderGUI:
     def __init__(self, root):
         self.root = root
         self.root.title("LIO-SAM Bag Recorder")
-        self.root.geometry("700x600")
+        self.root.geometry("700x630")
         studio_style.apply(self.root)
         self.root.configure(padx=10, pady=10)
         
@@ -47,6 +47,11 @@ class RecorderGUI:
         self.imu_var = tk.StringVar(value="/imu_correct")
         tk.Entry(frame_sensors, textvariable=self.imu_var, width=30).grid(row=1, column=1, padx=5, sticky="w")
         
+        tk.Label(frame_sensors, text="Also record:").grid(row=2, column=0, sticky="w", pady=2)
+        self.more_var = tk.StringVar(value="")
+        tk.Entry(frame_sensors, textvariable=self.more_var, width=30).grid(row=2, column=1, padx=5, sticky="w")
+        tk.Label(frame_sensors, text="Other topics, or empty").grid(row=2, column=2, sticky="w")
+
         # --- Live Topics Pane ---
         frame_topics = tk.LabelFrame(self.root, text="Live ROS 2 Topics", padx=10, pady=5)
         frame_topics.pack(fill=tk.BOTH, expand=True, pady=5)
@@ -111,6 +116,7 @@ class RecorderGUI:
         bag_out = self.bag_name_var.get().strip()
         lidar = self.lidar_var.get().strip()
         imu = self.imu_var.get().strip()
+        more = self.more_var.get().replace(",", " ").split()
         
         if not bag_out or not lidar or not imu:
             messagebox.showerror("Error", "Please fill out all fields!")
@@ -128,9 +134,9 @@ class RecorderGUI:
         self.btn_record.config(state=tk.DISABLED)
         self.btn_stop.config(state=tk.NORMAL)
         self.log(f"=> Starting recording to: {bag_out}")
-        self.log(f"=> Topics: {lidar}, {imu}")
+        self.log(f"=> Topics: {', '.join([lidar, imu, *more])}")
         
-        cmd = f"ros2 bag record {shlex.quote(lidar)} {shlex.quote(imu)} -o {shlex.quote(bag_out)}"
+        cmd = f"ros2 bag record {' '.join(map(shlex.quote, [lidar, imu, *more]))} -o {shlex.quote(bag_out)}"
         
         def run_record():
             try:
