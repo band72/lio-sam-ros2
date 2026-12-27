@@ -23,12 +23,15 @@ class SensorWindow:
 
     def build_report(self, start):
         """Below the plugin's own fields: what the sensor is, what arrives from it, and the log."""
+        self.root.update_idletasks()
+        self.root.minsize(self.root.winfo_reqwidth(), 1)  # the fields need more room where letters are wider
         self.about = tk.Label(self.root, anchor="w", justify=tk.LEFT, font=("TkDefaultFont", 11, "bold"), text=start)
         self.data = tk.Label(self.root, anchor="w", justify=tk.LEFT)
         for label in (self.about, self.data):
             label.pack(fill=tk.X, pady=(0, 4))
             label.bind("<Configure>", lambda e: e.widget.configure(wraplength=max(200, e.width - 4)))
         self.console = studio_style.console(self.root, height=12)
+        self.console.configure(width=1)  # as wide as the window: it asks for 80 letters otherwise
         self.console.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
 
     def poster(self):

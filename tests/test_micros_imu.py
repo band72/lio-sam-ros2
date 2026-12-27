@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+import tkinter.font
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -341,7 +342,8 @@ class ArrivalsTest(unittest.TestCase):
             rclpy.init(context=context)
         self.addCleanup(rclpy.shutdown, context=context)
         node = rclpy.create_node("sensor", context=context)
-        imu, position = node.create_publisher(Imu, driver.IMU, 10), node.create_publisher(NavSatFix, driver.POSITION, 10)
+        # It can see the program before the program can receive. So it keeps all messages, and sends again what was missed.
+        imu, position = node.create_publisher(Imu, driver.IMU, 1000), node.create_publisher(NavSatFix, driver.POSITION, 10)
         end = time.time() + 15
         while time.time() < end and not (imu.get_subscription_count() and position.get_subscription_count()):
             time.sleep(0.05)
@@ -452,8 +454,11 @@ class WindowTest(Windows):
         self.assertIn("6253.000001", self.window.about["text"])
 
     def test_everything_fits_in_the_window(self):
-        self.root.update()
-        self.assertLessEqual(self.window.root.winfo_reqwidth(), self.window.root.winfo_width())
+        for size in (10, 16):  # letters are wider on other computers
+            tkinter.font.nametofont("TkDefaultFont", self.root).configure(size=size)
+            opened = self.open().root
+            self.root.update()
+            self.assertLessEqual(opened.winfo_reqwidth(), opened.winfo_width(), size)
 
     def test_no_sensor(self):
         self.connect(sensor.SensorError("No MicroStrain sensor found."), "No MicroStrain")

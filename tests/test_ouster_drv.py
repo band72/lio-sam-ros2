@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+import tkinter.font
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -299,6 +300,13 @@ class WindowTest(Home):
         self.window.btn_connect.invoke()
         self.assertEqual(str(self.window.btn_connect["state"]), "disabled")
         return stand_in
+
+    def test_everything_fits_in_the_window(self):
+        for size in (10, 16):  # letters are wider on other computers
+            tkinter.font.nametofont("TkDefaultFont", self.root).configure(size=size)
+            opened = self.open().root
+            self.root.update()
+            self.assertLessEqual(opened.winfo_reqwidth(), opened.winfo_width(), size)
 
     def test_connects_and_starts_the_driver(self):
         self.build()
