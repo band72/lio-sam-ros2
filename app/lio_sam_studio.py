@@ -12,6 +12,7 @@ sys.path.insert(0, WORKSPACE_DIR)
 import studio_style  # noqa: E402
 from lio_sam_gui import LIOSAMApp  # noqa: E402
 from lio_sam_record_gui import RecorderGUI  # noqa: E402
+from plugins.ouster_drv.window import OusterWindow  # noqa: E402
 
 BG = "#1e2329"
 CARD = "#2a3038"
@@ -25,8 +26,8 @@ class StudioHub:
     def __init__(self, root):
         self.root = root
         root.title("LIO-SAM Studio")
-        root.geometry("560x420")
-        root.minsize(480, 380)
+        root.geometry("560x510")
+        root.minsize(480, 470)
         studio_style.apply(root)
         root.configure(bg=BG)
 
@@ -45,6 +46,9 @@ class StudioHub:
         tk.Label(root, text="LiDAR-inertial survey mapping", bg=BG, fg=MUTED,
                  font=("Sans", 11)).pack(pady=(0, 22))
 
+        self._card("Ouster Sensor",
+                   "Connect an OS1 with older firmware, 16 to 128 channels",
+                   self.open_ouster)
         self._card("Live Recording",
                    "Record LiDAR + IMU topics to a ROS 2 bag",
                    lambda: self.open_tool("record", RecorderGUI))
@@ -90,13 +94,28 @@ class StudioHub:
         self.windows[name] = (top, app)
         top.protocol("WM_DELETE_WINDOW", lambda: self.close_tool(name))
 
+    def open_ouster(self):
+        self.open_tool("ouster", lambda top: OusterWindow(top, self.record_from))
+
+    def record_from(self, lidar, imu):
+        """Opens the recorder for these topics. imu=None: a separate IMU, whose topic only the user knows."""
+        self.open_tool("record", RecorderGUI)
+        recorder = self.windows["record"][1]
+        recorder.lidar_var.set(lidar)
+        if imu:
+            recorder.imu_var.set(imu)
+
     def _busy(self, app):
+        if isinstance(app, OusterWindow):
+            return app.busy()
         if isinstance(app, RecorderGUI):
             return app.is_recording
         return bool(app.lio_process or app.bag_process)
 
     def _shutdown(self, app):
-        if isinstance(app, RecorderGUI):
+        if isinstance(app, OusterWindow):
+            app.disconnect()
+        elif isinstance(app, RecorderGUI):
             app.stop_recording()
         else:
             app.stop_all()
@@ -118,7 +137,7 @@ class StudioHub:
         busy = [n for n, (_, a) in self.windows.items() if self._busy(a)]
         if busy and not messagebox.askyesno(
                 "Quit LIO-SAM Studio",
-                "Recording or SLAM is still running.\nStop everything and quit?"):
+                "Recording, SLAM or the sensor is still running.\nStop everything and quit?"):
             return
         if any(hasattr(a, "may_close") and not a.may_close() for _, a in self.windows.values()):
             return

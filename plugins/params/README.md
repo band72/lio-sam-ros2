@@ -7,6 +7,7 @@ each map keeps a copy (`params.yaml` in its folder).
 | File | |
 |---|---|
 | `sensors.py` | the lidars and IMUs in the drop-downs, and the settings each stands for |
+| `profiles.py` | the lidar profiles that were added in Studio |
 | `detect.py` | finds out from a recording which lidar and IMU it has |
 | `settings.py` | the settings, their limits, the presets, and which settings are left out and why |
 | `params_file.py` | reads and changes a settings file; comments and all other lines stay as they are |
@@ -24,7 +25,9 @@ Choosing a recording fills in the lidar, its size, the topics, and whether the I
 does **not** say how a separate IMU is mounted: set `extrinsicTrans`, `extrinsicRot` and `extrinsicRPY` yourself if it is not lined
 up with the lidar. The mounting of the IMUs inside Ouster and Livox lidars is known, except its position in the Livox HAP.
 
-To add a model, add a line to `LIDARS` in `sensors.py`.
+To add your own lidar, connect it in Studio's **Ouster Sensor** window and click **Add as lidar profile…** (see
+[ouster_drv](../ouster_drv/README.md)). It is then in the **Model** list, until you remove it there. To add a model for everyone, add a line to
+`LIDARS` in `sensors.py`.
 
 ## Presets
 

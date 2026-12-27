@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 from .params_file import ParamsError, ParamsFile
-from . import sensors
+from . import profiles, sensors
 from .settings import GROUPS, NOT_SHOWN, PRESETS, SETTINGS, check_together, parse, show
 
 CHANGED, PROBLEM, MUTED = "#c25700", "#c62828", "#5f6368"
@@ -168,13 +168,15 @@ class AdvancedTab(tk.Frame):
         box.pack(fill=tk.X, padx=10)
         self.make, self.model, self.imu = (ttk.Combobox(box, state="readonly", width=w) for w in (12, 28, 44))
         self.make.configure(values=list(sensors.MAKES))
+        self.model.configure(postcommand=self._list_models)  # a profile may have been added since
         for column, (text, field, chosen) in enumerate((("Lidar", self.make, self._make_chosen), ("Model", self.model, self._model_chosen),
                                                         ("IMU", self.imu, self._imu_chosen))):
             tk.Label(box, text=text).grid(row=0, column=column, sticky="w", padx=4)
             field.grid(row=1, column=column, sticky="w", padx=4)
             field.bind("<<ComboboxSelected>>", lambda e, c=chosen: (e.widget.selection_clear(), c()))
+        self.btn_remove = ttk.Button(box, text="Remove this lidar profile", command=self._remove_profile)
         self.recording = tk.Label(box, text=self.NO_RECORDING, fg=MUTED, anchor="w", justify=tk.LEFT)
-        self.recording.grid(row=2, column=0, columnspan=3, sticky="ew", padx=4, pady=(5, 0))
+        self.recording.grid(row=3, column=0, columnspan=3, sticky="ew", padx=4, pady=(5, 0))
         box.columnconfigure(2, weight=1)
         box.bind("<Configure>", lambda e: self.recording.configure(wraplength=max(200, e.width - 30)))
 
@@ -190,8 +192,21 @@ class AdvancedTab(tk.Frame):
         self._fill({n: show(v) for n, v in values.items()})
 
     def _model_chosen(self):
-        model = sensors.LIDARS[self.vars["sensor"].get()].get(self.model.get())
-        self._fill({n: show(v) for n, v in (model or {}).items()})
+        model = profiles.models(self.vars["sensor"].get()).get(self.model.get(), {})
+        separate = self.found and self.found.get("orientation")  # then where the lidar's own IMU sits does not matter
+        self._fill({n: show(v) for n, v in model.items() if n in profiles.LIDAR or not separate})
+
+    def _list_models(self):
+        self.model.configure(values=list(profiles.models(self.vars["sensor"].get())))
+
+    def _remove_profile(self):
+        name = self.model.get()
+        if messagebox.askyesno("Remove lidar profile", f"Remove the lidar profile {name}? The settings stay as they are.", parent=self):
+            try:
+                profiles.remove(name)
+            except (OSError, ValueError) as e:
+                messagebox.showerror("Remove lidar profile", str(e), parent=self)
+            self._show_sensors()
 
     def _imu_chosen(self):
         imu = sensors.imu_choices(self.vars["sensor"].get()).get(self.imu.get())
@@ -211,8 +226,12 @@ class AdvancedTab(tk.Frame):
                 values[name] = None
         sensor = values["sensor"]
         self.make.set(next((k for k, v in sensors.MAKES.items() if v == sensor), ""))
-        self.model.configure(values=list(sensors.LIDARS.get(sensor, {})))
-        self.model.set(sensors.lidar_name(values))
+        self._list_models()
+        self.model.set(profiles.lidar_name(values, self.model.get()))
+        if self.model.get() in profiles.load():
+            self.btn_remove.grid(row=2, column=2, sticky="e", padx=4, pady=(5, 0))
+        else:
+            self.btn_remove.grid_remove()
         self.imu.configure(values=[*sensors.imu_choices(sensor), sensors.OWN_MOUNTING])
         self.imu.set(sensors.imu_name(values))
 
