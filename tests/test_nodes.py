@@ -23,7 +23,8 @@ try:
     from lio_sam.msg import CloudInfo
     from lio_sam.srv import SaveMap
     from nav_msgs.msg import Odometry
-    from rclpy.qos import QoSProfile, ReliabilityPolicy
+    from rcl_interfaces.msg import Log
+    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
     from sensor_msgs.msg import Imu, PointCloud2, PointField
     PROGRAMS = Path(get_package_prefix("lio_sam"), "lib", "lio_sam")
 except (ImportError, LookupError) as e:
@@ -174,6 +175,38 @@ class Sensors(NodeTest):
         for rate in (0, -1):
             with self.subTest(rate=rate):
                 self.assertEqual(self.start("imageProjection", downsampleRate=rate).wait(8), 1)
+
+    def missing(self, imu_times, scan_times):
+        """What imageProjection's log says is missing from messages of these times."""
+        clouds, imu = self.publishers(RELIABLE)
+        log = []
+        self.node.create_subscription(Log, "/rosout", lambda m: log.append(m.msg), QoSProfile(depth=1000, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.start("imageProjection")
+        self.wait(lambda: clouds.get_subscription_count() and imu.get_subscription_count() and log, "imageProjection starts")
+        for seconds in imu_times:
+            message = Imu()
+            message.header.stamp, message.linear_acceleration.z = stamp(START + seconds), 9.80511
+            imu.publish(message)
+            time.sleep(0.001)
+        for seconds in scan_times:
+            clouds.publish(cloud(scan(destaggered=False), START + seconds))
+            time.sleep(0.05)
+        self.wait(lambda: log.count("cloudHandler called") == len(scan_times), "all scans")
+        end = time.monotonic() + 0.5
+        while time.monotonic() < end:
+            rclpy.spin_once(self.node, timeout_sec=0.02)
+        return sorted(line for line in log if line.startswith("Missing"))
+
+    def test_gaps_in_the_data_are_in_the_log(self):
+        """A driver or a recording can lose messages without a word."""
+        imu = [i / 100 for i in range(100) if not 40 < i < 60]
+        self.assertEqual(self.missing(imu, (0, 0.1, 0.2, 0.5, 0.6)),
+                         ["Missing IMU data: nothing for 0.20 s.", "Missing lidar data: nothing for 0.30 s."])
+
+    def test_complete_data_is_not_called_missing(self):
+        """Also when the messages do not come at exactly the same pace, or a recording starts again."""
+        imu, scans = [i / 100 + 0.004 * (i % 2) for i in range(60)], (0, 0.1, 0.204, 0.296, 0.4)
+        self.assertEqual(self.missing(imu + imu, scans + scans), [])
 
     def test_best_effort_sensors_are_heard(self):
         points = scan(destaggered=False)

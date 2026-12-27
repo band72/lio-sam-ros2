@@ -102,6 +102,8 @@ private:
     pcl::PointCloud<PointType>::Ptr   fullCloud;
     pcl::PointCloud<PointType>::Ptr   extractedCloud;
 
+    double lastImuStamp = 0, lastCloudStamp = 0;
+    double shortestInterval = DBL_MAX; // between two scans, so far
     int deskewFlag;
     int ringFlag = 0; // 1: the points have ring numbers, 2: find the channel from the direction
     cv::Mat rangeMat;
@@ -207,8 +209,20 @@ public:
 
     ~ImageProjection(){}
 
+    // A driver or a recording can lose messages without a word
+    void reportGap(const char *sensorName, double seconds, double longest)
+    {
+        if (seconds > longest)
+            RCLCPP_WARN(get_logger(), "Missing %s data: nothing for %.2f s.", sensorName, seconds);
+    }
+
     void imuHandler(const sensor_msgs::msg::Imu::SharedPtr imuMsg)
     {
+        const double stamp = stamp2Sec(imuMsg->header.stamp);
+        if (lastImuStamp > 0)
+            reportGap("IMU", stamp - lastImuStamp, 0.05);
+        lastImuStamp = stamp;
+
         sensor_msgs::msg::Imu thisImu = imuConverter(*imuMsg);
 
         std::lock_guard<std::mutex> lock1(imuLock);
@@ -241,6 +255,15 @@ public:
     void cloudHandler(const sensor_msgs::msg::PointCloud2::SharedPtr laserCloudMsg)
     {
         RCLCPP_INFO(get_logger(), "cloudHandler called");
+        const double stamp = stamp2Sec(laserCloudMsg->header.stamp), interval = stamp - lastCloudStamp;
+        if (lastCloudStamp > 0)
+        {
+            reportGap("lidar", interval, 1.5 * shortestInterval);
+            if (interval > 0.02)
+                shortestInterval = std::min(shortestInterval, interval);
+        }
+        lastCloudStamp = stamp;
+
         if (!cachePointCloud(laserCloudMsg)) {
             RCLCPP_INFO(get_logger(), "cachePointCloud failed");
             return;
