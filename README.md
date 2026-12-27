@@ -85,7 +85,13 @@ graph TD
 - **Core Dependencies:** GTSAM >= 4.0.0, PCL (Point Cloud Library) >= 1.10
 
 ### Testing & Validation
-Testing this pipeline requires offline processing (playing rosbag datasets). 
+GitHub builds LIO-SAM and runs the tests in `tests/` for every pull request and every change to `ros2`. To run them yourself, after `colcon build`:
+```bash
+source install/setup.bash
+python3 -m unittest discover -s tests
+```
+
+Testing the mapping itself requires offline processing (playing rosbag datasets). 
 - **Methodology:** Because the optimizer processes every frame at high resolution, the pipeline will fall behind real-time playback. The system buffers the incoming `sensor_msgs/PointCloud2` data and processes it sequentially. 
 - **Validation:** When testing a bag, the user must wait for the backend to finish clearing the queue after bag playback stops. Loop closures should report fitness scores well below `1.0` (typically `~0.1` to `~0.5`), indicating near-perfect geometric alignment before accepting the map.
 

@@ -1,0 +1,52 @@
+name: Tests
+
+on:
+  push:
+    branches: [ros2]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Build and test (ROS 2 Jazzy)
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash  # with pipefail, so that a failed test is not hidden by tee
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install what LIO-SAM and its tests need
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            libgtsam-dev libopencv-dev libpcl-dev \
+            ros-jazzy-cv-bridge ros-jazzy-pcl-conversions ros-jazzy-visualization-msgs \
+            ros-jazzy-tf2-eigen ros-jazzy-tf2-geometry-msgs ros-jazzy-tf2-sensor-msgs \
+            python3-numpy python3-tk python3-yaml xauth xvfb
+
+      - name: Build
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --event-handlers console_direct+ --cmake-args -DBUILD_TESTING=OFF
+
+      - name: Test
+        run: |
+          source install/setup.bash
+          xvfb-run -a python3 -m unittest discover -s tests -v 2>&1 | tee tests.log
+          # Without a display or a built LIO-SAM, tests skip themselves. Here both are there, so none may.
+          if grep -E '^OK \(.*skipped=|\.\.\. skipped ' tests.log; then
+            echo "::error::Some tests were skipped"
+            exit 1
+          fi
