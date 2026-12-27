@@ -375,6 +375,13 @@ public:
 
     void landmarkHandler(const geometry_msgs::msg::PointStamped::SharedPtr msg)
     {
+        // A landmark says where the lidar was. A position in another frame, such as a target seen from the lidar, would bend the map.
+        if (msg->header.frame_id != mapFrame && msg->header.frame_id != odometryFrame)
+        {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Landmark ignored: it is in frame '%s' and not in '%s'.",
+                                 msg->header.frame_id.c_str(), mapFrame.c_str());
+            return;
+        }
         std::lock_guard<std::mutex> lock(mtxLandmark);
         landmarkQueue.push_back(*msg);
     }

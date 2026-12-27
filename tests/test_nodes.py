@@ -19,7 +19,10 @@ try:
     import rclpy
     from ament_index_python.packages import get_package_prefix
     from builtin_interfaces.msg import Time
+    from geometry_msgs.msg import PointStamped
+    from lio_sam.msg import CloudInfo
     from lio_sam.srv import SaveMap
+    from nav_msgs.msg import Odometry
     from rclpy.qos import QoSProfile, ReliabilityPolicy
     from sensor_msgs.msg import Imu, PointCloud2, PointField
     PROGRAMS = Path(get_package_prefix("lio_sam"), "lib", "lio_sam")
@@ -163,6 +166,60 @@ class Sensors(NodeTest):
         for topic in ("/ouster/points", "/ouster/imu"):
             for info in self.node.get_subscriptions_info_by_topic(topic):
                 self.assertEqual(info.qos_profile.reliability, RELIABLE, topic)
+
+
+class Landmarks(NodeTest):
+    def test_a_target_is_reported_as_seen_from_the_lidar(self):
+        """On the topic in the settings, from a driver that publishes best effort."""
+        points = scan(destaggered=False)
+        points["intensity"] = 10
+        pole = points[:, 100]  # one above the other, 5 m ahead and 1 m to the left
+        pole["x"], pole["y"], pole["z"], pole["intensity"] = 5, 1, np.linspace(0, 0.6, CHANNELS), 200
+        clouds = self.node.create_publisher(PointCloud2, "/ouster/points", QoSProfile(depth=5, reliability=BEST_EFFORT))
+        targets, landmarks = [], []
+        self.node.create_subscription(PointStamped, "lio_sam/detected_target", targets.append, 10)
+        self.node.create_subscription(PointStamped, "lio_sam/landmark", landmarks.append, 10)
+        self.start("targetDetector")
+        self.wait(lambda: clouds.get_subscription_count() and self.node.count_publishers("lio_sam/detected_target"),
+                  "targetDetector takes the lidar's topic")
+        time.sleep(0.3)
+        clouds.publish(cloud(points, START))
+        self.wait(lambda: targets, "the target")
+        at = targets[0].point
+        self.assertEqual(targets[0].header.frame_id, "os_lidar")
+        np.testing.assert_allclose((at.x, at.y, at.z), (5, 1, 0.3), atol=0.01)
+        self.assertEqual(landmarks, [], "only surveyed positions are landmarks")
+
+    def drive(self, frame):
+        """Drives 6 m ahead, with a landmark 10 m to the left on the way. Returns how far to the left the path ends."""
+        scans = self.node.create_publisher(CloudInfo, "lio_sam/feature/cloud_info", QoSProfile(depth=10))
+        landmark = self.node.create_publisher(PointStamped, "lio_sam/landmark", QoSProfile(depth=10))
+        path = []
+        self.node.create_subscription(Odometry, "lio_sam/mapping/odometry", path.append, 10)
+        self.start("mapOptimization")
+        self.wait(lambda: scans.get_subscription_count() and landmark.get_subscription_count()
+                  and self.node.count_publishers("lio_sam/mapping/odometry"), "mapOptimization starts")
+        time.sleep(0.3)
+        for i in range(5):
+            if i == 3:
+                message = PointStamped()
+                message.header.stamp, message.header.frame_id = stamp(START + 2), frame
+                message.point.x, message.point.y = 2.0, 10.0
+                landmark.publish(message)
+                time.sleep(0.3)
+            info = CloudInfo(imu_available=1, odom_available=int(i > 0), initial_guess_x=2.0 * max(0, i - 1))
+            info.header.stamp = stamp(START + i)
+            scans.publish(info)
+            self.wait(lambda: len(path) > i, f"position {i}")
+        self.assertAlmostEqual(path[-1].pose.pose.position.x, 6, delta=0.1)
+        return path[-1].pose.pose.position.y
+
+    def test_a_surveyed_position_moves_the_map(self):
+        self.assertAlmostEqual(self.drive("map"), 10, delta=0.5)
+
+    def test_a_position_seen_from_the_lidar_does_not(self):
+        """It says where a target is from the vehicle, and not where the vehicle is."""
+        self.assertAlmostEqual(self.drive("os_lidar"), 0, delta=0.01)
 
 
 class Saving(NodeTest):

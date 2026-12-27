@@ -17,7 +17,7 @@ Usage: ./run_survey.sh RECORDING [options]
                     Lower it if mapping falls behind.
   --map-dir FOLDER  where to save the map, inside your home folder
                     (default: a new folder in ~/Downloads/LIO_SAM_MAP for each run)
-  --use-landmarks   detect survey targets
+  --use-landmarks   report survey targets on lio_sam/detected_target; does not change the map
 EOF
 }
 

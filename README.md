@@ -44,7 +44,7 @@ Traditional LIO-SAM aggressively downsamples point clouds to achieve real-time (
 Key architectural shifts for this use case include:
 1. **Aggressive Processing Intervals:** `mappingProcessInterval` is set to `0.0`, meaning every single LiDAR frame is processed and optimized, resulting in incredibly dense point clouds.
 2. **High-Resolution Voxel Grids:** Downsampling resolution is tightened to `0.2m` to retain structural fidelity while still allowing GTSAM to solve the factor graph.
-3. **Automated Landmark Integration:** To completely eliminate Z-drift and accumulated positional error over long distances, this system incorporates absolute Ground Control Points (GCPs) via survey targets.
+3. **Automated Landmark Integration:** To completely eliminate Z-drift and accumulated positional error over long distances, this system incorporates absolute Ground Control Points (GCPs) from a CSV file.
 4. **Degeneracy Protection:** Eigenvalue checking in the Hessian matrix prevents "spiraling" or vertical drift in feature-poor environments (like long flat hallways or featureless open fields).
 
 ### System Architecture Flowchart
@@ -70,8 +70,8 @@ graph TD
     end
 
     %% Connections
-    TargetDetector -->|Intensity Filter & Bounding Box| LandmarkTopic((lio_sam/landmark))
-    CSVInjector -->|Known GCPs| LandmarkTopic
+    TargetDetector -->|Intensity Filter & Bounding Box| TargetTopic((lio_sam/detected_target))
+    CSVInjector -->|Known GCPs| LandmarkTopic((lio_sam/landmark))
     LandmarkTopic -->|Absolute Position| MapOptimization
 
     %% Output
@@ -100,7 +100,7 @@ The script will automatically launch LIO-SAM, play your dataset, wait for backen
 
 ### 2. Manual Survey Landmark Injection (CSV)
 You can inject known Ground Control Points (GCPs) directly into the backend GTSAM optimizer to pin the map to absolute coordinates and eliminate drift.
-1. Create a `my_landmarks.csv` file formatted as `timestamp, x, y, z`
+1. Create a `my_landmarks.csv` file with a heading line, `timestamp, x, y, z`, and a line for each point: where **the lidar** was at that time, in the map's coordinates. For a control point beside the path, that is not the point's own position.
 2. While LIO-SAM is running, execute the python script:
 ```bash
 cd scripts
@@ -113,7 +113,10 @@ A new PCL-based perception node (`lio_sam_targetDetector`) can be run alongside 
 
 To enable it, pass the `--use-landmarks` flag to the runner script.
 
-Currently configured to detect poles that are **0.25" diameter, 24" tall, with a 2" reflective disc**, it filters the environment for points with an intensity > 100, clusters them, measures their bounding box, and automatically injects them into the factor graph as absolute landmarks! 
+Currently configured to detect poles that are **0.25" diameter, 24" tall, with a 2" reflective disc**, it filters the environment for points with an intensity > 100, clusters them, measures their bounding box, and reports each on `lio_sam/detected_target`, as seen from the lidar.
+
+It does not change the map. A target's position from the lidar does not say where the vehicle is unless the target's own coordinates are known, and anything reflective of that size counts as a target: a 23 s outdoor recording gave 1182.
+
 If you need to change target sizes, edit the parameters at the top of `src/targetDetector.cpp`.
 ---
 
@@ -270,7 +273,7 @@ ros2 service call /lio_sam/save_map lio_sam/srv/SaveMap "{resolution: 0.2, desti
 
 We have provided a native Ubuntu desktop app to manage the entire workflow without touching the terminal! The GUI allows you to select your ROS 2 bag dataset, edit configuration parameters in a popup window, and automatically convert output files to `.ply` and `.las` formats.
 
-![Survey GUI Mockup](images/survey_gui.png)
+![Survey window](images/survey_gui.png)
 
 **Prerequisites:**
 Before running the GUI, ensure you have the required dependencies installed:
@@ -298,7 +301,7 @@ cd LIO-SAM
 
 In addition to the SLAM processing GUI, we also provide a standalone interface specifically for **recording live datasets** from your robot's sensors on the field.
 
-![Bag Recorder GUI Mockup](images/record_gui.png)
+![Bag recorder window](images/record_gui.png)
 
 **To run the Recorder:**
 ```bash
