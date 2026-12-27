@@ -2,12 +2,14 @@
 
 usage: python3 tests/test_ouster_drv.py
 """
+import gc
 import os
 import queue
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tkinter as tk
 import unittest
@@ -50,16 +52,30 @@ def gone(pid, seconds=5):
     return False
 
 
+def tearDownModule():
+    gc.collect()  # the last test's window, before other tests start threads
+
+
 class Home(unittest.TestCase):
     """With its own settings folder, and a make-believe driver in place of the built one."""
 
     def setUp(self):
+        # Python ends at once if the window of an earlier test is cleaned up in a thread. So that is done here, and no thread is left
+        # behind when this test's own window becomes garbage.
+        gc.collect()
+        self.addCleanup(self.wait_for_threads, threading.enumerate())
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name)
         mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.home / "settings")}).start()
         mock.patch.object(driver, "WORKSPACE", self.home / "ouster ws").start()
         self.addCleanup(mock.patch.stopall)
+
+    def wait_for_threads(self, before):
+        for thread in threading.enumerate():
+            if thread not in before:
+                thread.join(10)
+                self.assertFalse(thread.is_alive(), thread)
 
     def build(self, script='echo "started $*"; sleep 100 & echo "child $!"; wait'):
         """`script` runs as `ros2` once the driver's setup file was read."""
