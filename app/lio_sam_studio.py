@@ -9,6 +9,7 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WORKSPACE_DIR = os.path.dirname(APP_DIR)
 sys.path.insert(0, WORKSPACE_DIR)
 
+import studio_style  # noqa: E402
 from lio_sam_gui import LIOSAMApp  # noqa: E402
 from lio_sam_record_gui import RecorderGUI  # noqa: E402
 
@@ -26,6 +27,7 @@ class StudioHub:
         root.title("LIO-SAM Studio")
         root.geometry("560x420")
         root.minsize(480, 380)
+        studio_style.apply(root)
         root.configure(bg=BG)
 
         icon_png = os.path.join(APP_DIR, "icons", "lio-sam-studio.png")
@@ -43,10 +45,10 @@ class StudioHub:
         tk.Label(root, text="LiDAR-inertial survey mapping", bg=BG, fg=MUTED,
                  font=("Sans", 11)).pack(pady=(0, 22))
 
-        self._card("🔴  Live Recording",
+        self._card("Live Recording",
                    "Record LiDAR + IMU topics to a ROS 2 bag",
                    lambda: self.open_tool("record", RecorderGUI))
-        self._card("🗺  Survey Processing",
+        self._card("Survey Processing",
                    "Run SLAM on a bag, save the map, export PLY / LAS",
                    lambda: self.open_tool("survey", LIOSAMApp))
 

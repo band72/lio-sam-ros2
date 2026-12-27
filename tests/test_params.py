@@ -61,6 +61,11 @@ class SettingsTest(unittest.TestCase):
             if kind is not str:
                 self.assertEqual("." in text or "e-" in text, kind is float, name)
 
+    def test_ousters_own_imu_goes_with_the_drivers_topics(self):
+        """scripts/convert_ros1_bag.py writes /points_raw and /imu_correct, but with another IMU."""
+        values = load(CONFIG / "params_ouster64_own_imu.yaml")
+        self.assertEqual((values["pointCloudTopic"], values["imuTopic"]), sensors.TOPICS["ouster"])
+
     def test_installed_files_are_valid(self):
         for f in FILES:
             values = {n: ParamsFile(f).value(n) for n in SETTINGS}
@@ -392,7 +397,7 @@ class StudioTest(Folder):
         shutil.copytree(CONFIG, self.app_dir / "config")
         self.path = self.app_dir / "config" / "params.yaml"
         shutil.copytree(REPO / "plugins", self.app_dir / "plugins")
-        for name in ("lio_sam_gui.py", "lio_sam_record_gui.py", "file_picker.py"):
+        for name in ("lio_sam_gui.py", "lio_sam_record_gui.py", "file_picker.py", "studio_style.py"):
             shutil.copy(UPSTREAM / name, self.app_dir)
         self.bag = self.dir / "bag"
         self.bag.mkdir()

@@ -115,7 +115,7 @@ class Picker(tk.Toplevel):
 
         top = ttk.Frame(self, padding=(8, 8, 8, 4))
         top.pack(fill=tk.X)
-        ttk.Button(top, text="↑ Up", width=6, command=lambda: self.go(os.path.dirname(self.folder))).pack(side=tk.LEFT)
+        ttk.Button(top, text="Up", command=lambda: self.go(os.path.dirname(self.folder))).pack(side=tk.LEFT)
         for label, path in (("Home", os.path.expanduser("~")), *places):
             if os.path.isdir(path):
                 ttk.Button(top, text=label, command=lambda p=path: self.go(p)).pack(side=tk.LEFT, padx=(4, 0))
@@ -136,7 +136,7 @@ class Picker(tk.Toplevel):
         show.bind("<<ComboboxSelected>>", lambda _e: self.refresh())
         self.hidden_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(buttons, text="Hidden files", variable=self.hidden_var, command=self.refresh).pack(side=tk.LEFT, padx=6)
-        self.ok = ttk.Button(buttons, text="Choose this folder" if choose == "folder" else "Open", command=self.accept)
+        self.ok = ttk.Button(buttons, text="Choose this folder" if choose == "folder" else "Open", style="Primary.TButton", command=self.accept)
         self.ok.pack(side=tk.RIGHT)
         ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side=tk.RIGHT, padx=6)
         if choose == "folder":
