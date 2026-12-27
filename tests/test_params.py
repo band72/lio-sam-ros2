@@ -397,7 +397,7 @@ class StudioTest(Folder):
         shutil.copytree(CONFIG, self.app_dir / "config")
         self.path = self.app_dir / "config" / "params.yaml"
         shutil.copytree(REPO / "plugins", self.app_dir / "plugins")
-        for name in ("lio_sam_gui.py", "lio_sam_record_gui.py", "file_picker.py", "studio_style.py"):
+        for name in ("lio_sam_gui.py", "lio_sam_record_gui.py", "file_picker.py", "log_filter.py", "studio_style.py"):
             shutil.copy(UPSTREAM / name, self.app_dir)
         self.bag = self.dir / "bag"
         self.bag.mkdir()

@@ -12,6 +12,7 @@ import time
 
 import studio_style
 from file_picker import ROS1_ONLY, extension, pick_recording
+from log_filter import LogView
 
 # Default folder for bag files (FTP drop on the SSD)
 BAGS_DIR = "/home/artwalk/Media/Disks/SSD1/FTP"
@@ -100,9 +101,9 @@ class LIOSAMApp:
         self.btn_stop.pack(side=tk.LEFT, padx=5)
         
         # Console Output
-        tk.Label(page, text="Console Output:", padx=10).pack(anchor="w")
-        self.console = studio_style.console(page, height=20)
-        self.console.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+        self.log_view = LogView(page, height=20)
+        self.log_view.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+        self.console = self.log_view.text
 
         # The build keeps a copy of the settings files: the presets, also after the ones in config/ were changed
         built = os.path.join(self.workspace_dir, "install", "lio_sam", "share", "lio_sam", "config")
@@ -267,12 +268,7 @@ class LIOSAMApp:
         if threading.current_thread() is not threading.main_thread():
             self.root.after(0, self.log, message)
             return
-        self.console.insert(tk.END, message + "\n")
-        # Cap the console so long SLAM runs don't make the widget (and the GUI) sluggish.
-        lines = int(self.console.index("end-1c").split(".")[0])
-        if lines > 3000:
-            self.console.delete("1.0", f"{lines - 3000}.0")
-        self.console.see(tk.END)
+        self.log_view.add(message)
 
     def stream_output(self, process):
         for line in iter(process.stdout.readline, ''):
@@ -319,6 +315,7 @@ class LIOSAMApp:
         self.btn_stop.config(state=tk.NORMAL)
         self.btn_save.config(state=tk.NORMAL)
         
+        self.log_view.restart()
         self.log("==================================================")
         unsaved = " and the changes on the Settings tab" if self.settings.edited() else ""
         self.log(f"=> Starting LIO-SAM with {self.config_var.get()}{unsaved}")

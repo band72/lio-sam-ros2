@@ -280,6 +280,11 @@ sudo apt install python3-tk pdal -y
 - `python3-tk` is required to render the graphical window.
 - `pdal` is required if you want to use the `.las` point cloud export feature.
 
+**Watching for problems:** LIO-SAM writes several lines for every scan. Tick a box above the log to see only the lines about a problem. The numbers count the problems of this run.
+- **IMU preintegration:** resets because of a large velocity or bias, errors of the optimizer, and a high predicted velocity.
+- **Missing data:** gaps in the lidar or IMU data, and scans that were not used because the IMU data for them was missing. One "Waiting for IMU data" at the start is normal.
+- **Other problems:** all other warnings and errors.
+
 **To run the GUI:**
 ```bash
 cd LIO-SAM
